@@ -215,7 +215,7 @@ public class BulkEditTests(PfmApi api)
     }
 
     [Fact]
-    public async Task A_delete_by_filter_that_leaves_out_one_leg_of_a_transfer_is_refused_on_its_other_leg_and_deletes_nothing()
+    public async Task A_delete_by_filter_that_leaves_out_one_leg_of_a_transfer_is_refused_on_the_selected_leg_and_deletes_nothing()
     {
         var (browser, _) = await api.SignedInAsync();
         var everyday = await AddAccountAsync(browser, "Everyday", openingBalance: "10000");
@@ -234,6 +234,25 @@ public class BulkEditTests(PfmApi api)
         Assert.Equal((legSelected, "otherLegLeftOut"), (refused.TransactionId, refused.Reason));
         Assert.Equal(4, (await ListAsync(browser)).Count());
         Assert.Equal("500.00", await BalanceAsync(browser, savings));
+    }
+
+    [Fact]
+    public async Task A_delete_by_filter_that_selects_both_legs_of_a_transfer_deletes_the_whole_transfer_and_keeps_the_ones_left_out()
+    {
+        var (browser, _) = await api.SignedInAsync();
+        var everyday = await AddAccountAsync(browser, "Everyday", openingBalance: "10000");
+        var savings = await AddAccountAsync(browser, "Savings");
+        await SpendAsync(browser, everyday, "Groceries", "1000", November2);
+        var kept = await SpendAsync(browser, everyday, "Groceries", "2000", November2);
+        await TransferAsync(browser, everyday, savings, "500", November2);
+
+        var response = await browser.PostAsync(Bulk, new { action = "delete", filter = new { }, exceptTransactionIds = new[] { kept } });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(3, (await response.Content.ReadFromJsonAsync<BulkBody>())!.Count);
+        Assert.Equal([kept], (await ListAsync(browser)).Select(transaction => transaction.Id));
+        Assert.Equal("8000.00", await BalanceAsync(browser, everyday));
+        Assert.Equal("0.00", await BalanceAsync(browser, savings));
     }
 
     [Fact]
