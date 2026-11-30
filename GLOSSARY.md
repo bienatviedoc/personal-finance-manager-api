@@ -61,7 +61,7 @@ A free-form label a user puts on transactions across categories, such as `tet-20
 _Avoid_: Label, keyword, category (for a tag)
 
 **Bulk action**:
-One change made to many transactions the user selects at once, one by one or every one that passes the list's filters: setting their category, adding or removing a tag, moving them to another account, or deleting them. Every one takes it or none does; the ones that cannot are named, with why.
+One change made to many transactions the user selects at once, one by one, or every one that passes the list's filters but any the user left out: setting their category, adding or removing a tag, moving them to another account, or deleting them. Every one takes it or none does; the ones that cannot are named, with why.
 _Avoid_: Batch edit, mass update, import batch (which is something else)
 
 **Budget**:
