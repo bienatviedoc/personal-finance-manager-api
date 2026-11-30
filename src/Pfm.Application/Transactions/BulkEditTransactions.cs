@@ -25,15 +25,15 @@ public enum BulkAction
     /// <summary>Moves each to one account.</summary>
     MoveToAccount,
 
-    /// <summary>Deletes each, softly; a leg of a transfer takes its transfer with it.</summary>
+    /// <summary>Deletes each, softly; a leg of a transfer takes its transfer with it, so its other leg cannot be left out.</summary>
     Delete,
 }
 
 /// <summary>
 /// One action on many of the user's transactions, which all take it or none does (spec TXN-7, section 11): the
 /// ones named by <paramref name="TransactionIds"/>, or every one that passes <paramref name="Filter"/> but those in
-/// <paramref name="ExceptTransactionIds"/>, never both. A leg of a transfer left out is still deleted with its
-/// transfer when its other leg is selected, as a delete of one leg always deletes both.
+/// <paramref name="ExceptTransactionIds"/>, never both. A delete that selects one leg of a transfer and leaves out
+/// its other leg is refused on the selected leg, as a delete of one leg always deletes both (ADR 0001).
 /// </summary>
 /// <param name="Action">A <see cref="BulkAction"/> as it travels: <c>setCategory</c>, <c>addTag</c>, ...</param>
 /// <param name="CategoryId">The category <see cref="BulkAction.SetCategory"/> puts them on.</param>
@@ -122,6 +122,12 @@ public abstract record BulkEditOutcome
 /// <param name="Transaction">The transaction as it is, unchanged, so it can be named wherever it is not on screen; null when not found.</param>
 public sealed record RefusedTransaction(Guid TransactionId, BulkRefusal Reason, string Message, TransactionDetails? Transaction)
 {
+    /// <summary>A leg of a transfer a delete selects while it leaves out the other leg, which would go with it.</summary>
+    public static RefusedTransaction OtherLegLeftOut(Transaction leg) =>
+        new(leg.Id, BulkRefusal.OtherLegLeftOut,
+            "This is a leg of a transfer whose other leg is left out, and a transfer is deleted whole: leave this one out as well, or select its other leg again.",
+            TransactionDetails.Of(leg));
+
     /// <summary>A transaction the user has no such one of, or deleted.</summary>
     public static RefusedTransaction NotFound(Guid transactionId) =>
         new(transactionId, BulkRefusal.NotFound, "You have no such transaction, or it was deleted.", null);
@@ -146,6 +152,7 @@ public sealed class BulkEditTransactionsHandler(
     {
         var refused = new List<RefusedTransaction>();
         IReadOnlyList<Transaction> selected;
+        IReadOnlySet<Guid> transfersLeftOut = new HashSet<Guid>();
         if (command.Filter is { } filter)
         {
             // Load one more than the limit, plus one for each transaction left out. Even if every left-out one passes
@@ -158,6 +165,10 @@ public sealed class BulkEditTransactionsHandler(
             {
                 return new BulkEditOutcome.TooMany(BulkEditTransactionsCommand.MaxSelected);
             }
+
+            // Only a leg the filter selects is left out: one it never selected leaves its transfer to go whole.
+            transfersLeftOut = passing.Where(transaction => except.Contains(transaction.Id) && transaction.IsTransferLeg)
+                .Select(transaction => transaction.TransferId!.Value).ToHashSet();
         }
         else
         {
@@ -167,7 +178,7 @@ public sealed class BulkEditTransactionsHandler(
             selected = [.. ids.Where(found.ContainsKey).Select(id => found[id])];
         }
 
-        var acted = await ActOnEachAsync(command, selected, refused, clock.GetUtcNow(), cancellationToken);
+        var acted = await ActOnEachAsync(command, selected, transfersLeftOut, refused, clock.GetUtcNow(), cancellationToken);
         if (!acted.IsValid)
         {
             return Result<BulkEditOutcome>.Invalid(acted.Errors);
@@ -201,11 +212,12 @@ public sealed class BulkEditTransactionsHandler(
     /// <summary>
     /// Makes the action's change to each selected transaction, adding to <paramref name="refused"/> each that refuses
     /// it, and says how many transactions took it (a delete of a leg of a transfer deletes the other leg too) and what
-    /// it did, as the audit log says it.
+    /// it did, as the audit log says it. A delete refuses a leg of each of <paramref name="transfersLeftOut"/>, the
+    /// transfers whose other leg the filter selected but the user left out.
     /// Invalid when what the action names (a category, an account) cannot be used at all.
     /// </summary>
     private async Task<Result<Acted>> ActOnEachAsync(
-        BulkEditTransactionsCommand command, IReadOnlyList<Transaction> selected, List<RefusedTransaction> refused, DateTimeOffset now,
+        BulkEditTransactionsCommand command, IReadOnlyList<Transaction> selected, IReadOnlySet<Guid> transfersLeftOut, List<RefusedTransaction> refused, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
         void Change(IEnumerable<Transaction> these, Action<Transaction> change)
@@ -265,12 +277,18 @@ public sealed class BulkEditTransactionsHandler(
                 var transfers = selected.Where(transaction => transaction.IsTransferLeg).GroupBy(transaction => transaction.TransferId!.Value).ToList();
                 foreach (var legs in transfers)
                 {
+                    if (transfersLeftOut.Contains(legs.Key))
+                    {
+                        refused.AddRange(legs.Select(RefusedTransaction.OtherLegLeftOut));
+                        continue;
+                    }
+
                     // The other leg deleted by another request in between fails the save, and the action is made again.
                     var transfer = (await transactions.FindTransferAsync(legs.Key, deletedToo: true, cancellationToken))!;
                     Change(legs, _ => transfer.Delete(now));
                 }
 
-                // Both legs of each transfer go, whether one or both were selected.
+                // Both legs of each transfer go, whether one or both were selected, or the other one was never selected.
                 return new Acted(alone.Count + (2 * transfers.Count), new AuditedBulkAction.Deleted());
 
             default:
