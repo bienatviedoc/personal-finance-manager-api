@@ -358,9 +358,12 @@ one of the merged category's own subcategories is refused as an error on `target
 - **A bulk action** (spec TXN-7; see the glossary) is `POST /transactions/bulk` (`BulkEditTransactions`): `setCategory`,
   `addTag`, `removeTag`, `moveToAccount` or `delete`, on the transactions named by `transactionIds` or on every
   one that passes `filter` (the list's filters, so the SPA can select all of a view without loading it) but those
-  in `exceptTransactionIds` (the rows the user unticked after selecting them all; only with `filter`), at most
-  1000 either way: more ids are a validation problem on `transactionIds`, and a filter that more pass answers 422
-  (`urn:pfm:problem:bulk-selection-too-large`, with the `max`) so a client can tell the user to narrow it. It is one save: when any selected transaction cannot take it, the answer is a 409
+  in `exceptTransactionIds` (the rows the user unticked after selecting them all), at most 1000 either way: more
+  ids are a validation problem on `transactionIds`, and a filter that selects more, counting what passes it but the
+  ones left out, answers 422 (`urn:pfm:problem:bulk-selection-too-large`, with the `max`) so a client can tell the
+  user to narrow it. `exceptTransactionIds` is a validation problem of its own when sent without `filter` or with
+  more than 1000 ids; an empty list is as good as none. A leg of a transfer left out is still deleted when its other
+  leg is selected, since a delete of one leg always deletes the transfer. It is one save: when any selected transaction cannot take it, the answer is a 409
   (`urn:pfm:problem:bulk-action-refused`) listing each one and why (`BulkRefusal`: `notFound`, `transferLeg`, `split`,
   `categoryKind`, `reconciled`, `otherCurrency`, `tooManyTags`), each with the transaction as it is (`transaction`, null when
   not found), so a client can name one it has not loaded, and nothing changes. A category or account that

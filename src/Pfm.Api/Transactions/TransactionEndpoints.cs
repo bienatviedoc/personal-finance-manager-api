@@ -27,7 +27,7 @@ public static class TransactionEndpoints
         transactions.MapPost("/{id:guid}/restore", Restore).WithName("RestoreTransaction")
             .WithDescription("Restores a transaction deleted in the last 30 days: it is back in lists and its account's balance at once, as it was when it was deleted. Restoring a leg of a transfer restores the whole transfer, the other leg with it. One that is not deleted, or was deleted longer ago, is not found. The ETag header carries its row version.");
         transactions.MapPost("/bulk", BulkEdit).WithName("BulkEditTransactions")
-            .WithDescription("One action on many transactions at once: setCategory, addTag, removeTag, moveToAccount or delete. Select them by transactionIds, or every one that passes filter, which takes the list's filters, but those in exceptTransactionIds; never both, and at most 1000: a filter that more pass answers 422 with the problem type urn:pfm:problem:bulk-selection-too-large and its max, and nothing changes. All of them take the action in one save, or none does: when any cannot, it answers 409 with the problem type urn:pfm:problem:bulk-action-refused, listing each transaction refused and why, and nothing changes. Income takes only an income category and an expense only an expense one; a split keeps its lines and a leg of a transfer has no category; a transaction moves only to an account in its currency, and not while it is reconciled; a reconciled transaction, or a transfer with a reconciled leg, is not deleted. Deleting a leg of a transfer deletes the whole transfer. The balances of the accounts involved follow at once.")
+            .WithDescription("One action on many transactions at once: setCategory, addTag, removeTag, moveToAccount or delete. Select them by transactionIds, or every one that passes filter, which takes the list's filters, but those in exceptTransactionIds (with filter only, at most 1000 of them; an empty list is as good as none); never both. At most 1000 transactions are selected, counting those that pass the filter but the ones left out: a filter that selects more answers 422 with the problem type urn:pfm:problem:bulk-selection-too-large and its max, and nothing changes. All of them take the action in one save, or none does: when any cannot, it answers 409 with the problem type urn:pfm:problem:bulk-action-refused, listing each transaction refused and why, and nothing changes. Income takes only an income category and an expense only an expense one; a split keeps its lines and a leg of a transfer has no category; a transaction moves only to an account in its currency, and not while it is reconciled; a reconciled transaction, or a transfer with a reconciled leg, is not deleted. Deleting a leg of a transfer deletes the whole transfer, the other leg too even when it is in exceptTransactionIds. The balances of the accounts involved follow at once.")
             .Produces<BulkActionRefusedProblem>(StatusCodes.Status409Conflict, "application/problem+json")
             .Produces<BulkSelectionTooLargeProblem>(StatusCodes.Status422UnprocessableEntity, "application/problem+json");
         transactions.MapGet("/{id:guid}", Get).WithName("GetTransaction")
@@ -232,7 +232,7 @@ public static class TransactionEndpoints
             BulkEditOutcome.Done done => TypedResults.Ok(new BulkEditResponse(done.Count)),
             BulkEditOutcome.TooMany tooMany => TypedResults.Json(
                 new BulkSelectionTooLargeProblem(
-                    BulkSelectionTooLarge, $"More than {tooMany.Max} transactions pass this filter.", StatusCodes.Status422UnprocessableEntity,
+                    BulkSelectionTooLarge, $"This filter selects more than {tooMany.Max} transactions.", StatusCodes.Status422UnprocessableEntity,
                     "Narrow the filter, or act on the transactions in parts. Nothing changed.", tooMany.Max),
                 statusCode: StatusCodes.Status422UnprocessableEntity, contentType: "application/problem+json"),
             BulkEditOutcome.Refused refused => TypedResults.Json(
@@ -423,11 +423,11 @@ public sealed record QuickAddResponse(Guid? LastAccountId, Guid? SuggestedCatego
 /// <summary>One action on many transactions (spec TXN-7).</summary>
 /// <param name="Action"><c>setCategory</c>, <c>addTag</c>, <c>removeTag</c>, <c>moveToAccount</c> or <c>delete</c>.</param>
 /// <param name="TransactionIds">The transactions selected one by one: 1 to 1000. Leave out when sending <c>filter</c>.</param>
-/// <param name="Filter">Selects every transaction that passes it, as the list would show them: at most 1000, or the action is refused as too many. Leave out when sending <c>transactionIds</c>.</param>
+/// <param name="Filter">Selects every transaction that passes it, as the list would show them, but those in <c>exceptTransactionIds</c>: at most 1000, or the action is refused as too many. Leave out when sending <c>transactionIds</c>.</param>
 /// <param name="CategoryId">For setCategory: one of the user's categories that is not archived.</param>
 /// <param name="Tag">For addTag and removeTag: the tag's name, 1 to 50 characters, kept trimmed and in lower case. Adding one the user has no tag with yet creates it.</param>
 /// <param name="AccountId">For moveToAccount: one of the user's accounts that is not archived.</param>
-/// <param name="ExceptTransactionIds">With <c>filter</c> only: the transactions it leaves out of those that pass, at most 1000. One that does not pass, or that the user has no such one of, leaves out nothing.</param>
+/// <param name="ExceptTransactionIds">With <c>filter</c> only: the transactions it leaves out of those that pass, at most 1000, an id sent twice counting once. One that does not pass, or that the user has no such one of, leaves out nothing; a leg of a transfer left out is still deleted when its other leg is. An empty list is as good as none.</param>
 public sealed record BulkEditRequest(
     string Action, IReadOnlyList<Guid>? TransactionIds = null, TransactionFilterRequest? Filter = null, Guid? CategoryId = null, string? Tag = null,
     Guid? AccountId = null, IReadOnlyList<Guid>? ExceptTransactionIds = null);
@@ -446,7 +446,7 @@ public sealed record BulkEditResponse(int Count);
 /// <param name="Refused">Each transaction refused, in the order they were selected.</param>
 public sealed record BulkActionRefusedProblem(string Type, string Title, int Status, string Detail, IReadOnlyList<RefusedTransactionResponse> Refused);
 
-/// <summary>A bulk action refused because more transactions pass its filter than one bulk action takes. Nothing changed.</summary>
+/// <summary>A bulk action refused because its filter selects more transactions than one bulk action takes, counting those that pass it but the ones left out. Nothing changed.</summary>
 /// <param name="Type"><c>urn:pfm:problem:bulk-selection-too-large</c>.</param>
 /// <param name="Max">The most transactions one bulk action takes: narrow the filter to that many.</param>
 public sealed record BulkSelectionTooLargeProblem(string Type, string Title, int Status, string Detail, int Max);

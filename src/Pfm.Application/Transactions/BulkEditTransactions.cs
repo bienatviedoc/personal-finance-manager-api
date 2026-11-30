@@ -32,7 +32,8 @@ public enum BulkAction
 /// <summary>
 /// One action on many of the user's transactions, which all take it or none does (spec TXN-7, section 11): the
 /// ones named by <paramref name="TransactionIds"/>, or every one that passes <paramref name="Filter"/> but those in
-/// <paramref name="ExceptTransactionIds"/>, never both.
+/// <paramref name="ExceptTransactionIds"/>, never both. A leg of a transfer left out is still deleted with its
+/// transfer when its other leg is selected, as a delete of one leg always deletes both.
 /// </summary>
 /// <param name="Action">A <see cref="BulkAction"/> as it travels: <c>setCategory</c>, <c>addTag</c>, ...</param>
 /// <param name="CategoryId">The category <see cref="BulkAction.SetCategory"/> puts them on.</param>
@@ -62,13 +63,13 @@ public sealed class BulkEditTransactionsValidator : AbstractValidator<BulkEditTr
             .Must((command, ids) => (ids is null) != (command.Filter is null))
             .WithMessage("Select transactions by their ids or by a filter, one of the two.")
             .DependentRules(() => RuleFor(command => command.TransactionIds)
-                .Must(ids => HasDistinctUpToMax(ids, least: 1))
+                .Must(ids => IsNotSentOrCountsEachOnceFrom(ids, atLeast: 1))
                 .WithMessage($"Select 1 to {BulkEditTransactionsCommand.MaxSelected} transactions."));
         RuleFor(command => command.ExceptTransactionIds)
-            .Must((command, ids) => ids is null || command.Filter is not null)
+            .Must((command, ids) => ids is not { Count: > 0 } || command.Filter is not null)
             .WithMessage("Leave transactions out only of those a filter selects.")
             .DependentRules(() => RuleFor(command => command.ExceptTransactionIds)
-                .Must(ids => HasDistinctUpToMax(ids, least: 0))
+                .Must(ids => IsNotSentOrCountsEachOnceFrom(ids, atLeast: 0))
                 .WithMessage($"Leave out at most {BulkEditTransactionsCommand.MaxSelected} transactions."));
         RuleFor(command => command.CategoryId).NotNull().Required().When(command => command.ParsedAction == BulkAction.SetCategory);
         RuleFor(command => command.AccountId).NotNull().Required().When(command => command.ParsedAction == BulkAction.MoveToAccount);
@@ -78,9 +79,20 @@ public sealed class BulkEditTransactionsValidator : AbstractValidator<BulkEditTr
             .WithMessage($"Enter a tag of 1 to {Domain.Transactions.Tag.MaxNameLength} characters.");
     }
 
-    /// <summary>Whether ids not sent, or at least <paramref name="least"/> and at most the most one bulk action takes once each counts once.</summary>
-    private static bool HasDistinctUpToMax(IReadOnlyList<Guid>? ids, int least) =>
-        ids is null || ids.Distinct().Count() is var count && count >= least && count <= BulkEditTransactionsCommand.MaxSelected;
+    /// <summary>
+    /// Whether the ids were not sent at all, or number from <paramref name="atLeast"/> to the most one bulk action
+    /// takes, an id sent twice counting once.
+    /// </summary>
+    private static bool IsNotSentOrCountsEachOnceFrom(IReadOnlyList<Guid>? ids, int atLeast)
+    {
+        if (ids is null)
+        {
+            return true;
+        }
+
+        var count = ids.Distinct().Count();
+        return count >= atLeast && count <= BulkEditTransactionsCommand.MaxSelected;
+    }
 }
 
 /// <summary>What a bulk action came to: done to every transaction it selected, or refused, with nothing changed.</summary>
@@ -93,7 +105,10 @@ public abstract record BulkEditOutcome
     /// <param name="Count">How many transactions took it: every one it selected, and the other leg of each transfer it deleted.</param>
     public sealed record Done(int Count) : BulkEditOutcome;
 
-    /// <summary>More transactions pass the filter than one bulk action takes, so none took it: narrow the filter.</summary>
+    /// <summary>
+    /// The filter selects more transactions than one bulk action takes, counting those that pass it but the ones left
+    /// out, so none took it: narrow the filter.
+    /// </summary>
     /// <param name="Max">The most one bulk action takes.</param>
     public sealed record TooMany(int Max) : BulkEditOutcome;
 
