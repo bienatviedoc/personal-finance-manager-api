@@ -133,7 +133,8 @@ public class DataExportTests(PfmApi api)
         // A budget names its category and its budget month by the month's first day.
         var budget = Row(CsvFiles.Read(files["budgets.csv"]), 1);
         Assert.Equal(300000m, decimal.Parse(budget["amount"], System.Globalization.CultureInfo.InvariantCulture));
-        Assert.Equal(("VND", "2026-11-01"), (budget["currency"], budget["month"]));
+        // The fixture sets it for the split's month, which the split starts on.
+        Assert.Equal(("VND", split["date"]), (budget["currency"], budget["month"]));
         Assert.Contains(CsvFiles.Read(files["categories.csv"]).Skip(1), category => category.Contains(budget["categoryId"]) && category.Contains("Food & drink"));
         // An account, an institution and a category are named by the id their own file lists them under.
         var account = Row(CsvFiles.Read(files["accounts.csv"]), 1);
