@@ -122,15 +122,15 @@ public abstract record BulkEditOutcome
 /// <param name="Transaction">The transaction as it is, unchanged, so it can be named wherever it is not on screen; null when not found.</param>
 public sealed record RefusedTransaction(Guid TransactionId, BulkRefusal Reason, string Message, TransactionDetails? Transaction)
 {
+    /// <summary>A transaction the user has no such one of, or deleted.</summary>
+    public static RefusedTransaction NotFound(Guid transactionId) =>
+        new(transactionId, BulkRefusal.NotFound, "You have no such transaction, or it was deleted.", null);
+
     /// <summary>A leg of a transfer a delete selects while it leaves out the other leg, which would go with it.</summary>
     public static RefusedTransaction OtherLegLeftOut(Transaction leg) =>
         new(leg.Id, BulkRefusal.OtherLegLeftOut,
             "This is a leg of a transfer whose other leg is left out, and a transfer is deleted whole: leave this one out as well, or select its other leg again.",
             TransactionDetails.Of(leg));
-
-    /// <summary>A transaction the user has no such one of, or deleted.</summary>
-    public static RefusedTransaction NotFound(Guid transactionId) =>
-        new(transactionId, BulkRefusal.NotFound, "You have no such transaction, or it was deleted.", null);
 }
 
 /// <summary>
@@ -276,10 +276,10 @@ public sealed class BulkEditTransactionsHandler(
             case BulkAction.Delete:
                 var alone = selected.Where(transaction => !transaction.IsTransferLeg).ToList();
                 Change(alone, transaction => transaction.Delete(now));
-                var transfers = selected.Where(transaction => transaction.IsTransferLeg).GroupBy(transaction => transaction.TransferId!.Value).ToList();
-                foreach (var legs in transfers)
+                var transfersDeleted = 0;
+                foreach (var legs in selected.Where(transaction => transaction.IsTransferLeg).GroupBy(transaction => transaction.TransferId!.Value))
                 {
-                    if (selection.TransfersLeftOut.Contains(legs.Key))
+                    if (selection.TransfersWithALegLeftOut.Contains(legs.Key))
                     {
                         refused.AddRange(legs.Select(RefusedTransaction.OtherLegLeftOut));
                         continue;
@@ -288,11 +288,11 @@ public sealed class BulkEditTransactionsHandler(
                     // The other leg deleted by another request in between fails the save, and the action is made again.
                     var transfer = (await transactions.FindTransferAsync(legs.Key, deletedToo: true, cancellationToken))!;
                     Change(legs, _ => transfer.Delete(now));
+                    transfersDeleted++;
                 }
 
-                // Both legs of each transfer not refused go, whether one or both were selected. Once any is refused,
-                // nothing is saved and the count is not used.
-                return new Acted(alone.Count + (2 * transfers.Count), new AuditedBulkAction.Deleted());
+                // Both legs of each transfer go, whether one or both were selected.
+                return new Acted(alone.Count + (2 * transfersDeleted), new AuditedBulkAction.Deleted());
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(command), command.ParsedAction, "Not a bulk action.");
@@ -303,7 +303,7 @@ public sealed class BulkEditTransactionsHandler(
     /// The transactions an action is made on, and the transfers one leg of which the filter selected but the user left
     /// out, so a delete cannot take the whole transfer; none when selected by id.
     /// </summary>
-    private sealed record Selection(IReadOnlyList<Transaction> Transactions, IReadOnlySet<Guid> TransfersLeftOut);
+    private sealed record Selection(IReadOnlyList<Transaction> Transactions, IReadOnlySet<Guid> TransfersWithALegLeftOut);
 
     /// <summary>How many transactions an action took, and what it did to them.</summary>
     private sealed record Acted(int Count, AuditedBulkAction Action);

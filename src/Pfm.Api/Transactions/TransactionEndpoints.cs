@@ -427,7 +427,7 @@ public sealed record QuickAddResponse(Guid? LastAccountId, Guid? SuggestedCatego
 /// <param name="CategoryId">For setCategory: one of the user's categories that is not archived.</param>
 /// <param name="Tag">For addTag and removeTag: the tag's name, 1 to 50 characters, kept trimmed and in lower case. Adding one the user has no tag with yet creates it.</param>
 /// <param name="AccountId">For moveToAccount: one of the user's accounts that is not archived.</param>
-/// <param name="ExceptTransactionIds">With <c>filter</c> only: the transactions it leaves out of those that pass, at most 1000, an id sent twice counting once. One that does not pass, or that the user has no such one of, leaves out nothing; a leg of a transfer left out is still deleted when its other leg is. An empty list is as good as none.</param>
+/// <param name="ExceptTransactionIds">With <c>filter</c> only: the transactions it leaves out of those that pass, at most 1000, an id sent twice counting once. One that does not pass, or that the user has no such one of, leaves out nothing; a delete that leaves out one leg of a transfer and selects the other is refused (<c>otherLegLeftOut</c>). An empty list is as good as none.</param>
 public sealed record BulkEditRequest(
     string Action, IReadOnlyList<Guid>? TransactionIds = null, TransactionFilterRequest? Filter = null, Guid? CategoryId = null, string? Tag = null,
     Guid? AccountId = null, IReadOnlyList<Guid>? ExceptTransactionIds = null);
