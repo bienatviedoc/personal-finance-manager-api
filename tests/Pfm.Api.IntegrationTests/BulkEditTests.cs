@@ -215,7 +215,7 @@ public class BulkEditTests(PfmApi api)
     }
 
     [Fact]
-    public async Task A_delete_by_filter_keeps_the_ones_left_out_but_a_leg_left_out_goes_with_its_transfer()
+    public async Task A_delete_by_filter_that_leaves_out_one_leg_of_a_transfer_is_refused_on_the_selected_leg_and_deletes_nothing()
     {
         var (browser, _) = await api.SignedInAsync();
         var everyday = await AddAccountAsync(browser, "Everyday", openingBalance: "10000");
@@ -224,11 +224,52 @@ public class BulkEditTests(PfmApi api)
         var kept = await SpendAsync(browser, everyday, "Groceries", "2000", November2);
         await TransferAsync(browser, everyday, savings, "500", November2);
         var legLeftOut = (await ListAsync(browser, "?type=transferIn")).Single().Id;
+        var legSelected = (await ListAsync(browser, "?type=transferOut")).Single().Id;
 
         var response = await browser.PostAsync(Bulk, new { action = "delete", filter = new { }, exceptTransactionIds = new[] { kept, legLeftOut } });
 
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        Assert.Equal("urn:pfm:problem:bulk-action-refused", await response.ProblemTypeAsync());
+        var refused = Assert.Single((await response.Content.ReadFromJsonAsync<RefusedBody>())!.Refused);
+        Assert.Equal((legSelected, "otherLegLeftOut"), (refused.TransactionId, refused.Reason));
+        Assert.Equal(4, (await ListAsync(browser)).Count());
+        Assert.Equal("500.00", await BalanceAsync(browser, savings));
+    }
+
+    [Fact]
+    public async Task A_delete_by_filter_that_selects_both_legs_of_a_transfer_deletes_the_whole_transfer_and_keeps_the_ones_left_out()
+    {
+        var (browser, _) = await api.SignedInAsync();
+        var everyday = await AddAccountAsync(browser, "Everyday", openingBalance: "10000");
+        var savings = await AddAccountAsync(browser, "Savings");
+        await SpendAsync(browser, everyday, "Groceries", "1000", November2);
+        var kept = await SpendAsync(browser, everyday, "Groceries", "2000", November2);
+        await TransferAsync(browser, everyday, savings, "500", November2);
+
+        var response = await browser.PostAsync(Bulk, new { action = "delete", filter = new { }, exceptTransactionIds = new[] { kept } });
+
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal(3, (await response.Content.ReadFromJsonAsync<BulkBody>())!.Count);
+        Assert.Equal([kept], (await ListAsync(browser)).Select(transaction => transaction.Id));
+        Assert.Equal("8000.00", await BalanceAsync(browser, everyday));
+        Assert.Equal("0.00", await BalanceAsync(browser, savings));
+    }
+
+    [Fact]
+    public async Task A_delete_by_filter_that_only_one_leg_of_a_transfer_passes_still_deletes_the_whole_transfer()
+    {
+        var (browser, _) = await api.SignedInAsync();
+        var everyday = await AddAccountAsync(browser, "Everyday", openingBalance: "10000");
+        var savings = await AddAccountAsync(browser, "Savings");
+        var kept = await SpendAsync(browser, everyday, "Groceries", "2000", November2);
+        await TransferAsync(browser, everyday, savings, "500", November2);
+        var otherLeg = (await ListAsync(browser, "?type=transferIn")).Single().Id;
+
+        // The other leg is on another account, so the filter never selected it: sending it as left out changes nothing.
+        var response = await browser.PostAsync(Bulk, new { action = "delete", filter = new { accountId = everyday }, exceptTransactionIds = new[] { kept, otherLeg } });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, (await response.Content.ReadFromJsonAsync<BulkBody>())!.Count);
         Assert.Equal([kept], (await ListAsync(browser)).Select(transaction => transaction.Id));
         Assert.Equal("8000.00", await BalanceAsync(browser, everyday));
         Assert.Equal("0.00", await BalanceAsync(browser, savings));

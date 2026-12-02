@@ -87,6 +87,9 @@ public class ObservabilityTests(PfmApi api)
         // search: any digits can turn up in them, and they say nothing about the user.
         var content = Regex.Replace(report.Raw, @"""debug_meta"":\{""images"":\[[^\]]*\]\}", "");
         Assert.NotEqual(report.Raw, content);
+        // Nor are the report's random identifiers (event, trace and span ids) and its timestamps, for the same reason:
+        // an event id of 6ff0733696844815... holds the amount's digits by chance.
+        content = Regex.Replace(content, @"""[0-9a-f-]{16,36}""|""\d{4}-\d{2}-\d{2}T[0-9:.]+(Z|[+-]\d{2}:\d{2})?""", @"""""");
         foreach (var leaked in new[] { "Corner", "Bakery", "4815", "birthday", email, $"\"{PfmApi.ThrowingPath}\"" })
         {
             Assert.DoesNotContain(leaked, content);

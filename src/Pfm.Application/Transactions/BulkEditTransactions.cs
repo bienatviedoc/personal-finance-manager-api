@@ -25,15 +25,15 @@ public enum BulkAction
     /// <summary>Moves each to one account.</summary>
     MoveToAccount,
 
-    /// <summary>Deletes each, softly; a leg of a transfer takes its transfer with it.</summary>
+    /// <summary>Deletes each, softly; a leg of a transfer takes its transfer with it, so its other leg cannot be left out.</summary>
     Delete,
 }
 
 /// <summary>
 /// One action on many of the user's transactions, which all take it or none does (spec TXN-7, section 11): the
 /// ones named by <paramref name="TransactionIds"/>, or every one that passes <paramref name="Filter"/> but those in
-/// <paramref name="ExceptTransactionIds"/>, never both. A leg of a transfer left out is still deleted with its
-/// transfer when its other leg is selected, as a delete of one leg always deletes both.
+/// <paramref name="ExceptTransactionIds"/>, never both. A delete that selects one leg of a transfer and leaves out
+/// its other leg is refused on the selected leg, as a delete of one leg always deletes both (ADR 0001).
 /// </summary>
 /// <param name="Action">A <see cref="BulkAction"/> as it travels: <c>setCategory</c>, <c>addTag</c>, ...</param>
 /// <param name="CategoryId">The category <see cref="BulkAction.SetCategory"/> puts them on.</param>
@@ -125,6 +125,12 @@ public sealed record RefusedTransaction(Guid TransactionId, BulkRefusal Reason, 
     /// <summary>A transaction the user has no such one of, or deleted.</summary>
     public static RefusedTransaction NotFound(Guid transactionId) =>
         new(transactionId, BulkRefusal.NotFound, "You have no such transaction, or it was deleted.", null);
+
+    /// <summary>A leg of a transfer a delete selects while it leaves out the other leg, which would go with it.</summary>
+    public static RefusedTransaction OtherLegLeftOut(Transaction leg) =>
+        new(leg.Id, BulkRefusal.OtherLegLeftOut,
+            "This is a leg of a transfer whose other leg is left out, and a transfer is deleted whole: leave this one out as well, or select its other leg again.",
+            TransactionDetails.Of(leg));
 }
 
 /// <summary>
@@ -145,7 +151,7 @@ public sealed class BulkEditTransactionsHandler(
     private async Task<Result<BulkEditOutcome>> ActAsync(BulkEditTransactionsCommand command, CancellationToken cancellationToken)
     {
         var refused = new List<RefusedTransaction>();
-        IReadOnlyList<Transaction> selected;
+        Selection selection;
         if (command.Filter is { } filter)
         {
             // Load one more than the limit, plus one for each transaction left out. Even if every left-out one passes
@@ -153,21 +159,28 @@ public sealed class BulkEditTransactionsHandler(
             var except = (command.ExceptTransactionIds ?? []).ToHashSet();
             var passing = await transactions.ListAsync(
                 filter, TransactionSort.NewestFirst, BulkEditTransactionsCommand.MaxSelected + 1 + except.Count, after: null, cancellationToken);
-            selected = [.. passing.Where(transaction => !except.Contains(transaction.Id))];
-            if (selected.Count > BulkEditTransactionsCommand.MaxSelected)
+            IReadOnlyList<Transaction> passingNotLeftOut = [.. passing.Where(transaction => !except.Contains(transaction.Id))];
+            if (passingNotLeftOut.Count > BulkEditTransactionsCommand.MaxSelected)
             {
                 return new BulkEditOutcome.TooMany(BulkEditTransactionsCommand.MaxSelected);
             }
+
+            // Only a leg the filter selects is left out: one it never selected leaves its transfer to go whole.
+            selection = new Selection(
+                passingNotLeftOut,
+                passing.Where(transaction => except.Contains(transaction.Id) && transaction.IsTransferLeg)
+                    .Select(transaction => transaction.TransferId!.Value).ToHashSet());
         }
         else
         {
             var ids = command.TransactionIds!.Distinct().ToList();
             var found = (await transactions.FindManyAsync(ids, cancellationToken)).ToDictionary(transaction => transaction.Id);
             refused.AddRange(ids.Where(id => !found.ContainsKey(id)).Select(RefusedTransaction.NotFound));
-            selected = [.. ids.Where(found.ContainsKey).Select(id => found[id])];
+            selection = new Selection([.. ids.Where(found.ContainsKey).Select(id => found[id])], new HashSet<Guid>());
         }
 
-        var acted = await ActOnEachAsync(command, selected, refused, clock.GetUtcNow(), cancellationToken);
+        var selected = selection.Transactions;
+        var acted = await ActOnEachAsync(command, selection, refused, clock.GetUtcNow(), cancellationToken);
         if (!acted.IsValid)
         {
             return Result<BulkEditOutcome>.Invalid(acted.Errors);
@@ -201,13 +214,14 @@ public sealed class BulkEditTransactionsHandler(
     /// <summary>
     /// Makes the action's change to each selected transaction, adding to <paramref name="refused"/> each that refuses
     /// it, and says how many transactions took it (a delete of a leg of a transfer deletes the other leg too) and what
-    /// it did, as the audit log says it.
+    /// it did, as the audit log says it. A delete refuses the selected legs of each transfer the
+    /// <paramref name="selection"/> left out a leg of.
     /// Invalid when what the action names (a category, an account) cannot be used at all.
     /// </summary>
     private async Task<Result<Acted>> ActOnEachAsync(
-        BulkEditTransactionsCommand command, IReadOnlyList<Transaction> selected, List<RefusedTransaction> refused, DateTimeOffset now,
-        CancellationToken cancellationToken)
+        BulkEditTransactionsCommand command, Selection selection, List<RefusedTransaction> refused, DateTimeOffset now, CancellationToken cancellationToken)
     {
+        var selected = selection.Transactions;
         void Change(IEnumerable<Transaction> these, Action<Transaction> change)
         {
             foreach (var transaction in these)
@@ -262,21 +276,34 @@ public sealed class BulkEditTransactionsHandler(
             case BulkAction.Delete:
                 var alone = selected.Where(transaction => !transaction.IsTransferLeg).ToList();
                 Change(alone, transaction => transaction.Delete(now));
-                var transfers = selected.Where(transaction => transaction.IsTransferLeg).GroupBy(transaction => transaction.TransferId!.Value).ToList();
-                foreach (var legs in transfers)
+                var transfersDeleted = 0;
+                foreach (var legs in selected.Where(transaction => transaction.IsTransferLeg).GroupBy(transaction => transaction.TransferId!.Value))
                 {
+                    if (selection.TransfersWithALegLeftOut.Contains(legs.Key))
+                    {
+                        refused.AddRange(legs.Select(RefusedTransaction.OtherLegLeftOut));
+                        continue;
+                    }
+
                     // The other leg deleted by another request in between fails the save, and the action is made again.
                     var transfer = (await transactions.FindTransferAsync(legs.Key, deletedToo: true, cancellationToken))!;
                     Change(legs, _ => transfer.Delete(now));
+                    transfersDeleted++;
                 }
 
                 // Both legs of each transfer go, whether one or both were selected.
-                return new Acted(alone.Count + (2 * transfers.Count), new AuditedBulkAction.Deleted());
+                return new Acted(alone.Count + (2 * transfersDeleted), new AuditedBulkAction.Deleted());
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(command), command.ParsedAction, "Not a bulk action.");
         }
     }
+
+    /// <summary>
+    /// The transactions an action is made on, and the transfers one leg of which the filter selected but the user left
+    /// out, so a delete cannot take the whole transfer; none when selected by id.
+    /// </summary>
+    private sealed record Selection(IReadOnlyList<Transaction> Transactions, IReadOnlySet<Guid> TransfersWithALegLeftOut);
 
     /// <summary>How many transactions an action took, and what it did to them.</summary>
     private sealed record Acted(int Count, AuditedBulkAction Action);

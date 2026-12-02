@@ -59,13 +59,16 @@ public static class UserErasureFixtures
         var deleted = await RecordAsync(browser, accountId, food, "120000", "Phở Thìn");
         (await browser.DeleteAsync($"/api/v1/transactions/{deleted}")).EnsureSuccessStatusCode();
         await RecordAsync(browser, accountId, streetFood, "15000", "Bánh mì Huỳnh Hoa", isRefund: true);
+        // A budget notification is raised for this month or a later one only, so the split and its budget are in the
+        // user's month today, on its first day so as never to be in the future.
+        var thisMonth = await ThisMonthAsync(browser);
         (await browser.PostAsync("/api/v1/transactions", new
         {
-            type = "expense", accountId, amount = "500000", date = "2026-11-03", payee = "Co.opmart", tags = new[] { "tet-2027", "groceries" },
+            type = "expense", accountId, amount = "500000", date = $"{thisMonth}-01", payee = "Co.opmart", tags = new[] { "tet-2027", "groceries" },
             lines = new object[] { new { categoryId = food, amount = "320000", note = "Rice" }, new { categoryId = streetFood, amount = "180000" } },
         })).EnsureSuccessStatusCode();
-        // Set below what November already spent, so it raises a budget notification.
-        (await browser.PutAsync($"/api/v1/budgets/2026-11/{food}", new { amount = "300000" })).EnsureSuccessStatusCode();
+        // Set below what the split spent this month, so it raises a budget notification.
+        (await browser.PutAsync($"/api/v1/budgets/{thisMonth}/{food}", new { amount = "300000" })).EnsureSuccessStatusCode();
 
         // Due far in the future, so it posts nothing meanwhile.
         (await browser.PostAsync("/api/v1/recurring-rules", new { type = "expense", accountId, amount = "9000000", categoryId = food, payee = "Landlord", frequency = "monthly", startDate = "2099-01-31" })).EnsureSuccessStatusCode();
@@ -133,12 +136,21 @@ public static class UserErasureFixtures
         return (await response.Content.ReadFromJsonAsync<Identified>())!.Id;
     }
 
+    /// <summary>The month it is today in the time zone of the user signed in on this browser, as <c>yyyy-MM</c>.</summary>
+    private static async Task<string> ThisMonthAsync(Browser browser)
+    {
+        var timeZone = (await browser.Http.GetFromJsonAsync<Profile>("/api/v1/me"))!.TimeZone;
+        return TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, timeZone).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+    }
+
     private static async Task<string> RowVersionAsync(Browser browser, Guid accountId) =>
         $"\"{(await browser.Http.GetFromJsonAsync<Versioned>($"/api/v1/accounts/{accountId}"))!.RowVersion}\"";
 
     private sealed record Identified(Guid Id);
 
     private sealed record Versioned(string RowVersion);
+
+    private sealed record Profile(string TimeZone);
 
     private sealed record CategoryNode(Guid Id, CategoryNode[] Subcategories);
 

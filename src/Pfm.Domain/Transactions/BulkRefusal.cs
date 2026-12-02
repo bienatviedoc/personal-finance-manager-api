@@ -23,4 +23,7 @@ public enum BulkRefusal
 
     /// <summary>The transaction has as many tags as it can take already.</summary>
     TooManyTags,
+
+    /// <summary>A transfer is deleted whole, so a delete cannot take one leg while the user leaves out the other.</summary>
+    OtherLegLeftOut,
 }
