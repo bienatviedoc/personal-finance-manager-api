@@ -387,7 +387,8 @@ one of the merged category's own subcategories is refused as an error on `target
   their `count`, and for each currency their `income`, `expenses` (minus refunds, so it can go below zero) and
   `net` (each amount with the sign of its type, a refund adding). Currencies are never added together. Filtered by a
   category, a transaction counts once and adds only its lines in that category (and its subcategories), as spent
-  does (spec section 6): a split is listed whole, and adds only what it spent there. The legs of a transfer are
+  does (spec section 6): a split is listed whole, and adds only what it spent there, so the total is what was spent
+  in the category, not the sum of the rows listed. The legs of a transfer are
   listed and counted, and added to neither income nor expenses (spec section 3, rule 3); `type` takes
   `transferOut` and `transferIn` too. It is a `SUM` in the database (`ITransactionRepository.SumAsync`), over the
   lines when filtered by a category, the type's sign applied by `TransactionTypes.Signed`.
@@ -793,7 +794,7 @@ Vietcombank and Techcombank layouts through mappings, not parsers.
   for itself and the category for what was spent on it directly. `drillsInto` says what choosing an item shows
   next: `subcategories` (ask again with `parentId`) or `transactions`. `GET /reports/spending-by-category/transactions`
   lists the expenses with a line on one category itself, each with what it `spent` there, so they add up to that
-  category's spent: a split shows only its part, unlike the transaction list's total, which counts it whole. With
+  category's spent: a split shows only its part, where the transaction list shows it whole (though its total, too, counts only that part). With
   `compare`, each item has `previousSpent`, and a category that spent only in the period before is listed at zero.
 - **Income vs expenses** (RPT-3). `GET /reports/income-vs-expenses` answers the `income`, `expenses` and `net` of
   every calendar month the period touches, in order and empty ones included, each with its own `from` and `to` (a

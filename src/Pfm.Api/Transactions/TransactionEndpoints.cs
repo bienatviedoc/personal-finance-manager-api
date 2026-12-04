@@ -19,7 +19,7 @@ public static class TransactionEndpoints
         var transactions = api.MapGroup("/transactions").WithTags("Transactions").ProducesProblem(StatusCodes.Status401Unauthorized);
 
         transactions.MapGet("/", List).WithName("ListTransactions")
-            .WithDescription("The user's transactions that pass every filter sent, a page at a time, with the total of all that pass, whichever page is asked for. Newest date first and, within a date, last recorded first, unless sort and order say otherwise. A deleted transaction is never listed or counted. The two legs of a transfer are listed like any transaction, each on its own account, with the transferId they share; the total counts them and adds them to neither income nor expenses.");
+            .WithDescription("The user's transactions that pass every filter sent, a page at a time, with the total of all that pass, whichever page is asked for. Newest date first and, within a date, last recorded first, unless sort and order say otherwise. A deleted transaction is never listed or counted. The two legs of a transfer are listed like any transaction, each on its own account, with the transferId they share; the total counts them and adds them to neither income nor expenses. Filtered by a category, the total adds up only the lines in that category and its subcategories, as spent does: a split is listed whole but adds only what it spent there, so the total need not be the sum of the rows listed.");
         transactions.MapGet("/quick-add", QuickAdd).WithName("GetQuickAdd")
             .WithDescription("What quick add starts a new transaction from: the account, not archived, that the user recorded a transaction on last, and the category, not archived, they most often gave the payee. Send the payee as typed; it suggests a category once it is, in any case, a payee the user has used before, and otherwise the category of the highest-priority categorisation rule the payee matches.");
         transactions.MapGet("/deleted", ListDeleted).WithName("ListDeletedTransactions")
@@ -466,12 +466,18 @@ public sealed record RefusedTransactionResponse(Guid TransactionId, BulkRefusal 
 public sealed record TransactionLineResponse(Guid CategoryId, string Amount, string? Note);
 
 /// <summary>A page of transactions. <c>nextCursor</c> asks for the next page; it is null on the last.</summary>
-/// <param name="Total">What every transaction that passed the filters comes to, whichever page this is.</param>
+/// <param name="Total">
+/// What every transaction that passed the filters comes to, whichever page this is. Filtered by a category, it counts
+/// only their lines in that category and its subcategories: a split is listed whole but adds only what it spent there.
+/// </param>
 public sealed record TransactionListResponse(IReadOnlyList<TransactionResponse> Items, string? NextCursor, FilteredTotalResponse Total);
 
 /// <summary>The total of the transactions that passed the filters of a list, on every page of it.</summary>
 /// <param name="Count">How many transactions passed.</param>
-/// <param name="Currencies">Their amounts added up in each currency they are in. Currencies are never added together.</param>
+/// <param name="Currencies">
+/// Their amounts added up in each currency they are in. Currencies are never added together. Filtered by a category,
+/// only their lines in it and its subcategories are added up, so a split adds only its part there.
+/// </param>
 /// <param name="Spent">
 /// Only when the list is filtered by a category: what they spent in it and its subcategories, in the base currency,
 /// exactly as a budget counts spent. Filtered to a budget month too, it is that budget's spent. Null otherwise.
