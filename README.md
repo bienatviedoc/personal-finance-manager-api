@@ -43,8 +43,8 @@ dotnet run --project src/Pfm.Api
 card, a loan paid off every month, one in dollars, or euros for a user whose base currency is the dollar, and an
 old current account used for three months and then archived), the default categories, a budget on the main expense
 categories in every month, and transactions with pay, bills, transfers, splits and refunds among everyday spending
-(`SampleDataSeeder`). The account in dollars is converted at exchange rates the seed makes up and stores for every
-day of the year that has none, without asking the rates provider. Rates are shared by every user and a stored day
+(`SampleDataSeeder`). The account in the other currency is converted at exchange rates the seed makes up and stores
+for every day of the year that has none, without asking the rate source. Rates are shared by every user and a stored day
 is never fetched again, so the worker will not replace those days with real rates (decision record 0003, amendment). The user signs in as
 `sample@example.com` with the password `sample data password`, their email already confirmed. For a local
 environment only: outside the `Development` environment it refuses and exits with code 2.

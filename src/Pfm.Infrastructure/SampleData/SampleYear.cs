@@ -19,6 +19,12 @@ internal sealed class SampleYear
 
     private const decimal MovedFromArchivedAccount = 1_000_000;
 
+    /// <summary>How many months the archived account is used, from the first day of the year, before it is archived.</summary>
+    private const int ArchivedAccountMonthsUsed = 3;
+
+    /// <summary>The day of the month the archived account's money is moved to Everyday.</summary>
+    private const int MovedFromArchivedAccountOnDay = 7;
+
     private readonly DateOnly _today;
     private readonly Currency _currency;
     private readonly DateTimeOffset _now;
@@ -76,12 +82,12 @@ internal sealed class SampleYear
         _otherCurrencyAccount = Account.Create($"{OtherCurrency} account", AccountType.Current, institution.Id, OtherCurrency, 1_500, From, now);
         _loan = Account.Create("Home loan", AccountType.Loan, institution.Id, currency, 200_000_000, From, now);
         _archivedAccount = Account.Create("Old current account", AccountType.Current, cardIssuer.Id, currency, ArchivedAccountOpening, From, now);
-        _archivedAccountLastUsedOn = From.AddMonths(3);
+        _archivedAccountLastUsedOn = From.AddMonths(ArchivedAccountMonthsUsed);
         _archivedAccount.Archive(now);
         _movedFromArchivedAccountOn =
         [
-            .. Enumerable.Range(0, 4)
-                .Select(months => new DateOnly(From.Year, From.Month, 7).AddMonths(months))
+            .. Enumerable.Range(0, ArchivedAccountMonthsUsed + 1)
+                .Select(months => new DateOnly(From.Year, From.Month, MovedFromArchivedAccountOnDay).AddMonths(months))
                 .Where(date => date >= From && date < _archivedAccountLastUsedOn),
         ];
         _archivedAccountLeftToSpend = ArchivedAccountOpening - (MovedFromArchivedAccount * _movedFromArchivedAccountOn.Count);
@@ -109,7 +115,7 @@ internal sealed class SampleYear
 
     /// <summary>
     /// A made-up rate between every pair of currencies for every day of the year that ends today, gently moving, so
-    /// the account in the other currency converts without the rates provider. A day already stored keeps the rate
+    /// the account in the other currency converts without the rate source. A day already stored keeps the rate
     /// it has (decision record 0003, amendment).
     /// </summary>
     public static IReadOnlyList<ExchangeRate> MadeUpExchangeRates(DateOnly today)
@@ -207,7 +213,7 @@ internal sealed class SampleYear
                 (16, date => [Record(TransactionType.Expense, _otherCurrencyAccount, "Subscriptions", 500_000, date, "GitHub", null)]),
                 (20, date => Transfer(_everyday, _loan, 5_000_000, date, "Loan repayment")),
                 (21, date => [Record(TransactionType.Expense, _loan, "Bank fees", Between(1_200_000, 1_600_000), date, "Vietcombank", "Loan interest")]),
-                (7, date => _movedFromArchivedAccountOn.Contains(date)
+                (MovedFromArchivedAccountOnDay, date => _movedFromArchivedAccountOn.Contains(date)
                     ? Transfer(_archivedAccount, _everyday, MovedFromArchivedAccount, date, "Moving money to Everyday")
                     : []),
             };

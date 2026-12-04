@@ -25,7 +25,7 @@ namespace Pfm.Infrastructure.SampleData;
 /// still built by its domain type, so nothing breaks a rule the app keeps.
 /// </para>
 /// <para>
-/// It stores made-up exchange rates for every day of the year that has none, and never asks the rates provider:
+/// It stores made-up exchange rates for every day of the year that has none, and never asks the rate source:
 /// rates are shared by every user, so the worker does not fetch those days again, and a day already stored keeps
 /// its rate (decision record 0003, amendment).
 /// </para>

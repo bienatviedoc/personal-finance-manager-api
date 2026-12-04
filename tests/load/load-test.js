@@ -92,10 +92,13 @@ export function setup() {
   // its slower paths would go unmeasured.
   const profile = read('/me');
   const accounts = read('/accounts?includeArchived=true&limit=100').items;
-  if (!accounts.some((account) => account.currency !== profile.baseCurrency)
-    || !accounts.some((account) => account.type === 'loan')
-    || !accounts.some((account) => account.isArchived)) {
-    fail(`${email} has no account in another currency, loan or archived account: seed the user again with Pfm.Api seed.`);
+  const missing = [
+    accounts.some((account) => account.currency !== profile.baseCurrency) ? null : 'account in another currency',
+    accounts.some((account) => account.type === 'loan') ? null : 'loan',
+    accounts.some((account) => account.isArchived) ? null : 'archived account',
+  ].filter(Boolean);
+  if (missing.length > 0) {
+    fail(`${email} has no ${missing.join(', no ')}: seed the user again with Pfm.Api seed.`);
   }
 
   return {

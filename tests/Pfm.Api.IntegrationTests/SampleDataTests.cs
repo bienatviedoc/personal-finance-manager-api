@@ -52,7 +52,9 @@ public class SampleDataTests(PfmApi api)
         var baseCurrency = await BaseCurrencyAsync(browser);
         var inAnotherCurrency = Assert.Single(await AccountsAsync(browser), account => account.Currency != baseCurrency);
         var oldest = (await browser.Http.GetFromJsonAsync<ItemsBody<DatedBody>>($"/api/v1/transactions?accountId={inAnotherCurrency.Id}&sort=date&order=asc&limit=1"))!.Items.Single().Date;
+        var newest = (await browser.Http.GetFromJsonAsync<ItemsBody<DatedBody>>($"/api/v1/transactions?accountId={inAnotherCurrency.Id}&sort=date&order=desc&limit=1"))!.Items.Single().Date;
         Assert.InRange(oldest, seeded.From, seeded.From.AddDays(31));
+        Assert.InRange(newest, seeded.To.AddDays(-31), seeded.To);
         var year = $"from={seeded.From:yyyy-MM-dd}&to={seeded.To:yyyy-MM-dd}";
         var flow = (await browser.Http.GetFromJsonAsync<IncomeVsExpensesBody>($"/api/v1/reports/income-vs-expenses?{year}"))!.Total;
         Assert.Equal(0, flow.NotConverted);
