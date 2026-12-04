@@ -22,3 +22,9 @@ The source sits behind `IExchangeRateSource`; the rest of the app only sees `ICu
 - The first fetch goes back one year (`ExchangeRates__DaysBackWhenEmpty`). An amount dated before the earliest stored rate is not converted.
 - Adding a currency means checking Frankfurter covers it; rates for it start on the next fetched day, and earlier days have none unless they are backfilled by hand.
 - If Frankfurter is unreachable, nothing is stored and conversions fall back to the latest stored day; the next fetch asks for every day since.
+
+## Amendment, 2026-12-04: the development seed may store synthetic rates
+
+The seed command (`Pfm.Api seed`, which refuses to run outside the Development environment) gives a local user a year of sample data with an account in another currency, and that year must convert without reaching Frankfurter, so load tests and offline work do not depend on it. The seed therefore stores made-up rates, gently moving around real levels, for every day of the year that has none, in the same shared table and the same shape: every ordered pair, worked out from one day's quotes against the dollar. A day already stored keeps its rate.
+
+The worker then treats those days as fetched: it asks only for days after the latest stored one (and completes recent days missing a pair), and never backfills before it, so a synthetic day is never replaced by Frankfurter's rate. That is acceptable only because the database is a local one holding sample data. A database that has run the seed is not a source of real rates; start from an empty one to get them.

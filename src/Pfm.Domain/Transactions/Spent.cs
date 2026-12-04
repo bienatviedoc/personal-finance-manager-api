@@ -1,10 +1,10 @@
 namespace Pfm.Domain.Transactions;
 
 /// <summary>
-/// Spent: the total of a category's expenses in a budget month, minus its refunds, in the base currency
-/// (spec section 6, Calculation). It is always derived from transactions, never stored, and can be negative:
-/// a refund that lands in a month with less spending in its category takes it below zero, and it is shown as
-/// it is, never clamped to zero.
+/// How one amount counts towards spent (<see cref="Signed"/>), the total of a category's expenses in a budget
+/// month minus its refunds, in the base currency (spec section 6, Calculation). The total itself is summed
+/// from transactions where they are stored, never kept, and can be negative: a refund that lands in a month
+/// with less spending in its category takes it below zero, and it is shown as it is, never clamped to zero.
 /// </summary>
 public static class Spent
 {

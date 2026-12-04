@@ -165,7 +165,7 @@ The single currency a user chooses for totals, budgets and reports across accoun
 _Avoid_: Home currency, default currency, reporting currency
 
 **Exchange rate**:
-What one unit of a currency was worth in another on one calendar day. Rates are fetched each day, shared by every user and never entered by one.
+What one unit of a currency was worth in another on one calendar day. Rates are fetched each day, shared by every user and never entered by one. In a local database the sample-data seed may store made-up rates for days that have none (decision record 0003, amendment).
 _Avoid_: FX rate, conversion rate, price
 
 **Not converted**:
