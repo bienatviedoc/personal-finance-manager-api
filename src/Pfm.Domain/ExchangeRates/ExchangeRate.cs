@@ -91,5 +91,23 @@ public sealed class ExchangeRate
         ];
     }
 
+    /// <summary>
+    /// Of the rates of one pair of currencies, earliest first, the one that applies on a day: that day's, or the
+    /// nearest earlier day's; null when none is on or before it. Found by halving, so a year of rates is a few
+    /// comparisons for each lookup.
+    /// </summary>
+    public static ExchangeRate? OnOrBefore(IReadOnlyList<ExchangeRate> earliestFirst, DateOnly date)
+    {
+        ArgumentNullException.ThrowIfNull(earliestFirst);
+        var (low, high) = (0, earliestFirst.Count);
+        while (low < high)
+        {
+            var middle = (low + high) / 2;
+            (low, high) = earliestFirst[middle].Date <= date ? (middle + 1, high) : (low, middle);
+        }
+
+        return low == 0 ? null : earliestFirst[low - 1];
+    }
+
     private static bool IsValidRate(decimal rate) => rate > 0 && rate < Limit;
 }

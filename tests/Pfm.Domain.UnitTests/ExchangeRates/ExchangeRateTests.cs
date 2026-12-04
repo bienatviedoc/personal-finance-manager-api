@@ -61,6 +61,23 @@ public class ExchangeRateTests
         Assert.Equal(0.000038797284190107m, dongToDollars.Rate); // 1 / 25775 = 0.00003879728419010669...
     }
 
+    [Theory]
+    [InlineData("2026-11-20", "2026-11-20")]
+    [InlineData("2026-11-22", "2026-11-20")] // the weekend has no rate of its own
+    [InlineData("2026-11-23", "2026-11-23")]
+    [InlineData("2026-12-31", "2026-11-23")]
+    [InlineData("2026-11-19", null)]
+    public void Of_one_pairs_rates_earliest_first_a_day_takes_its_own_or_the_nearest_earlier_days(string day, string? appliesFrom)
+    {
+        var rates = new[] { "2026-11-20", "2026-11-23" }
+            .Select(date => ExchangeRate.Create(Currency.USD, Currency.VND, DateOnly.Parse(date), 25775m))
+            .ToList();
+
+        var applying = ExchangeRate.OnOrBefore(rates, DateOnly.Parse(day));
+
+        Assert.Equal(appliesFrom is null ? null : DateOnly.Parse(appliesFrom), applying?.Date);
+    }
+
     [Fact]
     public void A_currency_the_quotes_leave_out_or_quote_at_nothing_gets_no_rate()
     {
