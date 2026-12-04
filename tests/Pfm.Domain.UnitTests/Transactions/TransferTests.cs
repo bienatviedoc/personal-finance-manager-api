@@ -57,7 +57,7 @@ public class TransferTests
         transfer.InLeg.ConvertInto(Currency.VND, 2_000_000m, 1m, Today);
 
         Assert.Equal((0m, 0m), (transfer.OutLeg.SpentAmount, transfer.InLeg.SpentAmount));
-        Assert.Equal(125_000m, Spent.Of([expense, transfer.OutLeg, transfer.InLeg], [groceries.Id], Today.Year, Today.Month));
+        Assert.Equal(125_000m, new[] { expense, transfer.OutLeg, transfer.InLeg }.Sum(transaction => transaction.SpentAmountIn([groceries.Id])));
     }
 
     [Fact]

@@ -512,6 +512,22 @@ public class BudgetTests(PfmApi api) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_refund_counts_in_the_month_of_the_refund_whenever_the_purchase_was()
+    {
+        var (browser, _) = await api.SignedInAsync();
+        var everyday = await AddAccountAsync(browser, "Everyday");
+        var shopping = await CategoryAsync(browser, "Shopping");
+        await SetAsync(browser, LastMonth, shopping, "1000000");
+        await SetAsync(browser, ThisMonth, shopping, "1000000");
+        await SpendAsync(browser, everyday, "Clothes", "800000", FirstOfThisMonth.AddDays(-1));
+
+        await RefundAsync(browser, everyday, "Clothes", "300000", FirstOfThisMonth);
+
+        Assert.Equal("800000.00", (await BudgetAsync(browser, LastMonth, shopping)).Spent);
+        Assert.Equal("-300000.00", (await BudgetAsync(browser, ThisMonth, shopping)).Spent);
+    }
+
+    [Fact]
     public async Task A_split_expense_counts_each_line_in_its_own_category()
     {
         var (browser, _) = await api.SignedInAsync();
