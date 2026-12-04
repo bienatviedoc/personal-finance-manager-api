@@ -13,50 +13,31 @@ public class SpentTests
     private static readonly Category Salary = Category.Create("Salary", CategoryKind.Income, "briefcase", Color.Parse("#16a34a"), Now);
 
     [Fact]
-    public void Spent_is_the_expenses_of_a_category_and_its_subcategories_in_the_month()
+    public void An_expense_is_spent_in_its_category_and_in_any_set_of_categories_that_holds_it()
     {
-        Transaction[] transactions =
-        [
-            Expense(800_000m, Clothing, new DateOnly(2026, 11, 2)),
-            Expense(1_200_000m, Shoes, new DateOnly(2026, 11, 30)),
-            Expense(999m, Clothing, new DateOnly(2026, 10, 31)),
-            Expense(999m, Clothing, new DateOnly(2025, 11, 2)),
-            Expense(125_000m, Groceries, new DateOnly(2026, 11, 2)),
-            Converted(Transaction.Record(TransactionType.Income, new AccountAmount(Everyday, Currency.VND, 15_000_000m), new DateOnly(2026, 11, 2), Salary, null, null, new Moment(Today, Now))),
-        ];
+        var shoes = Expense(1_200_000m, Shoes, new DateOnly(2026, 11, 30));
 
-        Assert.Equal(2_000_000m, Spent.Of(transactions, [Clothing.Id, Shoes.Id], 2026, 11));
-        Assert.Equal(1_200_000m, Spent.Of(transactions, [Shoes.Id], 2026, 11));
-        Assert.Equal(0m, Spent.Of(transactions, [Clothing.Id, Shoes.Id], 2026, 9));
+        Assert.Equal(1_200_000m, shoes.SpentAmountIn([Clothing.Id, Shoes.Id]));
+        Assert.Equal(1_200_000m, shoes.SpentAmountIn([Shoes.Id]));
+        Assert.Equal(0m, shoes.SpentAmountIn([Clothing.Id]));
+        Assert.Equal(0m, shoes.SpentAmountIn([Groceries.Id]));
     }
 
     [Fact]
-    public void A_refund_reduces_spent_in_its_category_in_the_month_of_the_refund()
+    public void Income_is_never_spent()
     {
-        Transaction[] transactions =
-        [
-            Expense(800_000m, Clothing, new DateOnly(2026, 10, 28)),
-            Expense(500_000m, Clothing, new DateOnly(2026, 11, 5)),
-            Refund(300_000m, Clothing, new DateOnly(2026, 11, 9)),
-            Refund(50_000m, Groceries, new DateOnly(2026, 11, 9)),
-        ];
+        var salary = Converted(Transaction.Record(TransactionType.Income, new AccountAmount(Everyday, Currency.VND, 15_000_000m), new DateOnly(2026, 11, 2), Salary, null, null, new Moment(Today, Now)));
 
-        Assert.Equal(200_000m, Spent.Of(transactions, [Clothing.Id], 2026, 11));
-        Assert.Equal(800_000m, Spent.Of(transactions, [Clothing.Id], 2026, 10));
+        Assert.Equal(0m, salary.SpentAmountIn([Salary.Id]));
     }
 
     [Fact]
-    public void Spent_goes_below_zero_when_a_refund_lands_in_a_month_with_less_spending_and_is_never_clamped()
+    public void A_refund_takes_its_amount_away_from_spent_in_its_category()
     {
-        Transaction[] transactions =
-        [
-            Expense(800_000m, Clothing, new DateOnly(2026, 10, 28)),
-            Refund(800_000m, Clothing, new DateOnly(2026, 11, 3)),
-            Expense(100_000m, Shoes, new DateOnly(2026, 11, 4)),
-        ];
+        var refund = Refund(300_000m, Clothing, new DateOnly(2026, 11, 9));
 
-        Assert.Equal(-700_000m, Spent.Of(transactions, [Clothing.Id, Shoes.Id], 2026, 11));
-        Assert.Equal(-800_000m, Spent.Of(transactions, [Clothing.Id], 2026, 11));
+        Assert.Equal(-300_000m, refund.SpentAmountIn([Clothing.Id]));
+        Assert.Equal(0m, refund.SpentAmountIn([Groceries.Id]));
     }
 
     [Fact]
@@ -68,7 +49,7 @@ public class SpentTests
         refunded.ConvertInto(Currency.VND, 1_040_000m, 26_000m, new DateOnly(2026, 11, 10));
 
         Assert.Equal((1_000_000m, -1_040_000m), (bought.SpentAmount, refunded.SpentAmount));
-        Assert.Equal(-40_000m, Spent.Of([bought, refunded], [Clothing.Id], 2026, 11));
+        Assert.Equal((1_000_000m, -1_040_000m), (bought.SpentAmountIn([Clothing.Id]), refunded.SpentAmountIn([Clothing.Id])));
     }
 
     [Fact]
@@ -80,7 +61,7 @@ public class SpentTests
         notConverted.FlagNotConverted(Currency.VND);
         var neverSaved = Transaction.Record(TransactionType.Expense, new AccountAmount(Everyday, Currency.VND, 40m), new DateOnly(2026, 11, 2), Clothing, null, null, new Moment(Today, Now));
 
-        Assert.Equal(500_000m, Spent.Of([Expense(500_000m, Clothing, new DateOnly(2026, 11, 5)), deleted, notConverted, neverSaved], [Clothing.Id], 2026, 11));
+        Assert.Equal([0m, 0m, 0m], new[] { deleted, notConverted, neverSaved }.Select(transaction => transaction.SpentAmountIn([Clothing.Id])));
     }
 
     [Fact]
@@ -93,12 +74,12 @@ public class SpentTests
             TransactionType.Expense, new AccountAmount(Everyday, Currency.VND, 100_000m), new DateOnly(2026, 11, 9),
             [new SplitLine(Groceries, 60_000m), new SplitLine(Shoes, 40_000m)], null, null, new Moment(Today, Now), isRefund: true));
 
-        Assert.Equal(320_000m, Spent.Of([split], [Groceries.Id], 2026, 11));
-        Assert.Equal(180_000m, Spent.Of([split], [Clothing.Id, Shoes.Id], 2026, 11));
-        Assert.Equal(150_000m, Spent.Of([split], [Shoes.Id], 2026, 11));
-        Assert.Equal(0m, Spent.Of([split], [Salary.Id], 2026, 11));
-        Assert.Equal(260_000m, Spent.Of([split, refunded], [Groceries.Id], 2026, 11));
-        Assert.Equal(110_000m, Spent.Of([split, refunded], [Shoes.Id], 2026, 11));
+        Assert.Equal(320_000m, split.SpentAmountIn([Groceries.Id]));
+        Assert.Equal(180_000m, split.SpentAmountIn([Clothing.Id, Shoes.Id]));
+        Assert.Equal(150_000m, split.SpentAmountIn([Shoes.Id]));
+        Assert.Equal(0m, split.SpentAmountIn([Salary.Id]));
+        Assert.Equal(-60_000m, refunded.SpentAmountIn([Groceries.Id]));
+        Assert.Equal(-40_000m, refunded.SpentAmountIn([Shoes.Id]));
     }
 
     [Fact]
@@ -110,11 +91,11 @@ public class SpentTests
             [new SplitLine(Groceries, 33.33m), new SplitLine(Shoes, 33.33m), new SplitLine(Clothing, 33.34m)], null, null, new Moment(Today, Now));
         split.ConvertInto(Currency.VND, 2_500_000m, 25_000m, new DateOnly(2026, 11, 2));
 
-        var shares = new[] { Groceries, Shoes, Clothing }.Select(category => Spent.Of([split], [category.Id], 2026, 11)).ToArray();
+        var shares = new[] { Groceries, Shoes, Clothing }.Select(category => split.SpentAmountIn([category.Id])).ToArray();
 
         Assert.Equal([833_250m, 833_250m, 833_500m], shares);
         Assert.Equal(2_500_000m, shares.Sum());
-        Assert.Equal(2_500_000m, Spent.Of([split], [Groceries.Id, Shoes.Id, Clothing.Id], 2026, 11));
+        Assert.Equal(2_500_000m, split.SpentAmountIn([Groceries.Id, Shoes.Id, Clothing.Id]));
     }
 
     [Fact]
@@ -127,7 +108,7 @@ public class SpentTests
 
         Assert.Equal(
             [0.02m, 0.02m, 0.01m],
-            new[] { Groceries, Shoes, Clothing }.Select(category => Spent.Of([split], [category.Id], 2026, 11)));
+            new[] { Groceries, Shoes, Clothing }.Select(category => split.SpentAmountIn([category.Id])));
     }
 
     private static Transaction Expense(decimal amount, Category category, DateOnly date) =>
