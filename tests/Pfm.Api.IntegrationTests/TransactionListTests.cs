@@ -291,6 +291,29 @@ public class TransactionListTests(PfmApi api)
     }
 
     [Fact]
+    public async Task Filtered_by_a_category_a_split_listed_whole_adds_to_spent_only_what_its_lines_there_spent()
+    {
+        var (browser, _) = await api.SignedInAsync();
+        var everyday = await AddAccountAsync(browser, "Everyday");
+        var (groceries, household) = (await CategoryAsync(browser, "Groceries"), await CategoryAsync(browser, "Household"));
+        var response = await browser.PostAsync(Transactions, new
+        {
+            type = "expense", accountId = everyday, amount = "150", date = "2026-11-02",
+            lines = new object[] { new { categoryId = groceries, amount = "100" }, new { categoryId = household, amount = "50" } },
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+
+        var inGroceries = await ListAsync(browser, $"?categoryId={groceries}");
+
+        // The total is what was spent in the filtered category, as its budget counts it (spec section 6), not the sum of
+        // the rows listed: the split is listed at 150 and adds only its 100 in Groceries.
+        Assert.Equal(["150.00"], inGroceries.Items.Select(transaction => transaction.Amount));
+        Assert.Equal(new SpentBody("VND", "100.00", 0), inGroceries.Total.Spent);
+        Assert.Equal(new TotalBody(1, [new CurrencyTotalBody("VND", "0.00", "100.00", "-100.00")]), inGroceries.Total, TotalBody.Comparer);
+        Assert.Null((await ListAsync(browser)).Total.Spent);
+    }
+
+    [Fact]
     public async Task A_refund_is_money_coming_back_so_the_total_takes_it_off_the_expenses()
     {
         var (browser, _) = await api.SignedInAsync();
@@ -361,11 +384,14 @@ public class TransactionListTests(PfmApi api)
 
     private sealed record TransactionList(TransactionBody[] Items, string? NextCursor, TotalBody Total);
 
-    private sealed record TotalBody(int Count, CurrencyTotalBody[] Currencies)
+    private sealed record TotalBody(int Count, CurrencyTotalBody[] Currencies, SpentBody? Spent = null)
     {
+        // Compares the count and currencies only; a test that cares about Spent asserts it on its own.
         public static readonly IEqualityComparer<TotalBody> Comparer = EqualityComparer<TotalBody>.Create(
             (one, other) => one!.Count == other!.Count && one.Currencies.SequenceEqual(other.Currencies), total => total.Count);
     }
+
+    private sealed record SpentBody(string Currency, string Amount, int NotConverted);
 
     private sealed record CurrencyTotalBody(string Currency, string Income, string Expenses, string Net);
 

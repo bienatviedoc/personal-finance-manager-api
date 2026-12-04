@@ -363,8 +363,10 @@ one of the merged category's own subcategories is refused as an error on `target
   ones left out, answers 422 (`urn:pfm:problem:bulk-selection-too-large`, with the `max`) so a client can tell the
   user to narrow it. `exceptTransactionIds` is a validation problem of its own when sent without `filter` or with
   more than 1000 ids; an empty list is as good as none. A delete of one leg always deletes the transfer, so a delete
-  that leaves out one leg of a transfer and selects the other is refused on the selected leg (`otherLegLeftOut`);
-  a transfer whose other leg the filter never selects still goes whole. It is one save: when any selected
+  that leaves out one leg of a transfer and selects the other is refused on the selected leg (`otherLegLeftOut`),
+  or as `reconciled` when the transfer is reconciled: each refused transaction gets one reason, and `reconciled`,
+  which no change to the selection can fix, comes before `otherLegLeftOut`; a transfer whose other leg the filter
+  never selects still goes whole. It is one save: when any selected
   transaction cannot take it, the answer is a 409 (`urn:pfm:problem:bulk-action-refused`) listing each one and why (`BulkRefusal`: `notFound`, `transferLeg`, `split`,
   `categoryKind`, `reconciled`, `otherCurrency`, `tooManyTags`, `otherLegLeftOut`), each with the transaction as it is (`transaction`, null when
   not found), so a client can name one it has not loaded, and nothing changes. A category or account that
@@ -386,7 +388,8 @@ one of the merged category's own subcategories is refused as an error on `target
   their `count`, and for each currency their `income`, `expenses` (minus refunds, so it can go below zero) and
   `net` (each amount with the sign of its type, a refund adding). Currencies are never added together. Filtered by a
   category, a transaction counts once and adds only its lines in that category (and its subcategories), as spent
-  does (spec section 6): a split is listed whole, and adds only what it spent there. The legs of a transfer are
+  does (spec section 6): a split is listed whole, and adds only what it spent there, so the total is what was spent
+  in the category, not the sum of the rows listed. The legs of a transfer are
   listed and counted, and added to neither income nor expenses (spec section 3, rule 3); `type` takes
   `transferOut` and `transferIn` too. It is a `SUM` in the database (`ITransactionRepository.SumAsync`), over the
   lines when filtered by a category, the type's sign applied by `TransactionTypes.Signed`.
@@ -792,8 +795,9 @@ Vietcombank and Techcombank layouts through mappings, not parsers.
   for itself and the category for what was spent on it directly. `drillsInto` says what choosing an item shows
   next: `subcategories` (ask again with `parentId`) or `transactions`. `GET /reports/spending-by-category/transactions`
   lists the expenses with a line on one category itself, each with what it `spent` there, so they add up to that
-  category's spent: a split shows only its part, unlike the transaction list's total, which counts it whole. With
-  `compare`, each item has `previousSpent`, and a category that spent only in the period before is listed at zero.
+  category's spent: a split shows only its part, where the transaction list shows it whole (though its total, too,
+  counts only that part). With `compare`, each item has `previousSpent`, and a category that spent only in the
+  period before is listed at zero.
 - **Income vs expenses** (RPT-3). `GET /reports/income-vs-expenses` answers the `income`, `expenses` and `net` of
   every calendar month the period touches, in order and empty ones included, each with its own `from` and `to` (a
   period starting or ending inside a month covers only its days there), and the same over the whole period as

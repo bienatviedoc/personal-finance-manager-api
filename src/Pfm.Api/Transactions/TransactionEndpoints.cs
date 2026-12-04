@@ -19,7 +19,7 @@ public static class TransactionEndpoints
         var transactions = api.MapGroup("/transactions").WithTags("Transactions").ProducesProblem(StatusCodes.Status401Unauthorized);
 
         transactions.MapGet("/", List).WithName("ListTransactions")
-            .WithDescription("The user's transactions that pass every filter sent, a page at a time, with the total of all that pass, whichever page is asked for. Newest date first and, within a date, last recorded first, unless sort and order say otherwise. A deleted transaction is never listed or counted. The two legs of a transfer are listed like any transaction, each on its own account, with the transferId they share; the total counts them and adds them to neither income nor expenses.");
+            .WithDescription("The user's transactions that pass every filter sent, a page at a time, with the total of all that pass, whichever page is asked for. Newest date first and, within a date, last recorded first, unless sort and order say otherwise. A deleted transaction is never listed or counted. The two legs of a transfer are listed like any transaction, each on its own account, with the transferId they share; the total counts them and adds them to neither income nor expenses. Filtered by a category, the total adds up only the lines in that category and its subcategories, as spent does: a split is listed whole but adds only what it spent there, so the total need not be the sum of the rows listed.");
         transactions.MapGet("/quick-add", QuickAdd).WithName("GetQuickAdd")
             .WithDescription("What quick add starts a new transaction from: the account, not archived, that the user recorded a transaction on last, and the category, not archived, they most often gave the payee. Send the payee as typed; it suggests a category once it is, in any case, a payee the user has used before, and otherwise the category of the highest-priority categorisation rule the payee matches.");
         transactions.MapGet("/deleted", ListDeleted).WithName("ListDeletedTransactions")
@@ -27,7 +27,7 @@ public static class TransactionEndpoints
         transactions.MapPost("/{id:guid}/restore", Restore).WithName("RestoreTransaction")
             .WithDescription("Restores a transaction deleted in the last 30 days: it is back in lists and its account's balance at once, as it was when it was deleted. Restoring a leg of a transfer restores the whole transfer, the other leg with it. One that is not deleted, or was deleted longer ago, is not found. The ETag header carries its row version.");
         transactions.MapPost("/bulk", BulkEdit).WithName("BulkEditTransactions")
-            .WithDescription("One action on many transactions at once: setCategory, addTag, removeTag, moveToAccount or delete. Select them by transactionIds, or every one that passes filter, which takes the list's filters, but those in exceptTransactionIds (with filter only, at most 1000 of them; an empty list is as good as none); never both. At most 1000 transactions are selected, counting those that pass the filter but the ones left out: a filter that selects more answers 422 with the problem type urn:pfm:problem:bulk-selection-too-large and its max, and nothing changes. All of them take the action in one save, or none does: when any cannot, it answers 409 with the problem type urn:pfm:problem:bulk-action-refused, listing each transaction refused and why, and nothing changes. Income takes only an income category and an expense only an expense one; a split keeps its lines and a leg of a transfer has no category; a transaction moves only to an account in its currency, and not while it is reconciled; a reconciled transaction, or a transfer with a reconciled leg, is not deleted. Deleting a leg of a transfer deletes the whole transfer, the other leg too; a delete by filter that leaves out one leg of a transfer whose other leg it selects is refused on the selected leg (otherLegLeftOut): leave both out, or neither. The balances of the accounts involved follow at once.")
+            .WithDescription("One action on many transactions at once: setCategory, addTag, removeTag, moveToAccount or delete. Select them by transactionIds, or every one that passes filter, which takes the list's filters, but those in exceptTransactionIds (with filter only, at most 1000 of them; an empty list is as good as none); never both. At most 1000 transactions are selected, counting those that pass the filter but the ones left out: a filter that selects more answers 422 with the problem type urn:pfm:problem:bulk-selection-too-large and its max, and nothing changes. All of them take the action in one save, or none does: when any cannot, it answers 409 with the problem type urn:pfm:problem:bulk-action-refused, listing each transaction refused and why, and nothing changes. Income takes only an income category and an expense only an expense one; a split keeps its lines and a leg of a transfer has no category; a transaction moves only to an account in its currency, and not while it is reconciled; a reconciled transaction, or a transfer with a reconciled leg, is not deleted. Deleting a leg of a transfer deletes the whole transfer, the other leg too; a delete by filter that leaves out one leg of a transfer whose other leg it selects is refused on the selected leg (otherLegLeftOut): leave both out, or neither. Each refused transaction gets one reason: a leg of a reconciled transfer that is also left out is refused as reconciled, not otherLegLeftOut. The balances of the accounts involved follow at once.")
             .Produces<BulkActionRefusedProblem>(StatusCodes.Status409Conflict, "application/problem+json")
             .Produces<BulkSelectionTooLargeProblem>(StatusCodes.Status422UnprocessableEntity, "application/problem+json");
         transactions.MapGet("/{id:guid}", Get).WithName("GetTransaction")
@@ -427,7 +427,7 @@ public sealed record QuickAddResponse(Guid? LastAccountId, Guid? SuggestedCatego
 /// <param name="CategoryId">For setCategory: one of the user's categories that is not archived.</param>
 /// <param name="Tag">For addTag and removeTag: the tag's name, 1 to 50 characters, kept trimmed and in lower case. Adding one the user has no tag with yet creates it.</param>
 /// <param name="AccountId">For moveToAccount: one of the user's accounts that is not archived.</param>
-/// <param name="ExceptTransactionIds">With <c>filter</c> only: the transactions it leaves out of those that pass, at most 1000, an id sent twice counting once. One that does not pass, or that the user has no such one of, leaves out nothing; a delete that leaves out one leg of a transfer and selects the other is refused (<c>otherLegLeftOut</c>). An empty list is as good as none.</param>
+/// <param name="ExceptTransactionIds">With <c>filter</c> only: the transactions it leaves out of those that pass, at most 1000, an id sent twice counting once. One that does not pass, or that the user has no such one of, leaves out nothing; a delete that leaves out one leg of a transfer and selects the other is refused (<c>otherLegLeftOut</c>), or as <c>reconciled</c> when the transfer is reconciled. An empty list is as good as none.</param>
 public sealed record BulkEditRequest(
     string Action, IReadOnlyList<Guid>? TransactionIds = null, TransactionFilterRequest? Filter = null, Guid? CategoryId = null, string? Tag = null,
     Guid? AccountId = null, IReadOnlyList<Guid>? ExceptTransactionIds = null);
@@ -466,12 +466,18 @@ public sealed record RefusedTransactionResponse(Guid TransactionId, BulkRefusal 
 public sealed record TransactionLineResponse(Guid CategoryId, string Amount, string? Note);
 
 /// <summary>A page of transactions. <c>nextCursor</c> asks for the next page; it is null on the last.</summary>
-/// <param name="Total">What every transaction that passed the filters comes to, whichever page this is.</param>
+/// <param name="Total">
+/// What every transaction that passed the filters comes to, whichever page this is. Filtered by a category, it counts
+/// only their lines in that category and its subcategories: a split is listed whole but adds only what it spent there.
+/// </param>
 public sealed record TransactionListResponse(IReadOnlyList<TransactionResponse> Items, string? NextCursor, FilteredTotalResponse Total);
 
 /// <summary>The total of the transactions that passed the filters of a list, on every page of it.</summary>
 /// <param name="Count">How many transactions passed.</param>
-/// <param name="Currencies">Their amounts added up in each currency they are in. Currencies are never added together.</param>
+/// <param name="Currencies">
+/// Their amounts added up in each currency they are in. Currencies are never added together. Filtered by a category,
+/// only their lines in it and its subcategories are added up, so a split adds only its part there.
+/// </param>
 /// <param name="Spent">
 /// Only when the list is filtered by a category: what they spent in it and its subcategories, in the base currency,
 /// exactly as a budget counts spent. Filtered to a budget month too, it is that budget's spent. Null otherwise.

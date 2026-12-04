@@ -113,7 +113,7 @@ Income and expenses share one transaction screen and one data model; the type to
 | --- | --- | --- |
 | TXN-1 | Add, edit and delete a transaction: type, account, amount, date, category, payee, note | Must |
 | TXN-2 | Transaction list with filters (date range, account, category, type, amount range, tag) and free-text search on payee and note | Must |
-| TXN-3 | Sort by date or amount; server-side paging with a running total of the filtered set | Must |
+| TXN-3 | Sort by date or amount; server-side paging with a running total of the filtered set. Filtered by a category, the total counts the lines in that category, as spent does (section 6), not whole transactions: a split is listed whole but adds only its lines there | Must |
 | TXN-4 | Split one transaction across several categories | Should |
 | TXN-5 | Tags: free-form labels across categories, e.g. `tet-2027`, `japan-trip` | Should |
 | TXN-6 | Attach receipts (JPEG, PNG, PDF, up to 5 MB each) | Should |
