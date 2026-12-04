@@ -15,9 +15,10 @@ namespace Pfm.Infrastructure.SampleData;
 
 /// <summary>
 /// Fills a local environment with a year of sample data for one new user (spec section 13): institutions,
-/// accounts (one in another currency, a loan and an archived one among them), the default categories, a budget on the main expense categories in every month, and a year of
-/// transactions up to today, with income, bills, transfers, splits and refunds among everyday spending. The data
-/// is made from a fixed seed, so two runs on the same day make the same year.
+/// accounts (one in another currency, a loan and an archived one among them), the default categories, a budget
+/// on the main expense categories in every month, and a year of transactions up to today, with income, bills,
+/// transfers, splits and refunds among everyday spending. The data is made from a fixed seed, so two runs on the
+/// same day make the same year.
 /// <para>
 /// It is for development and load tests, not for users: it registers the user with their email already
 /// confirmed and writes the rest straight through the model, as the user, in large batches. Every entity is
@@ -26,7 +27,7 @@ namespace Pfm.Infrastructure.SampleData;
 /// <para>
 /// It stores made-up exchange rates for every day of the year that has none, and never asks the rates provider:
 /// rates are shared by every user, so the worker does not fetch those days again, and a day already stored keeps
-/// its rate.
+/// its rate (decision record 0003, amendment).
 /// </para>
 /// </summary>
 public static class SampleDataSeeder
@@ -56,10 +57,11 @@ public static class SampleDataSeeder
         var baseCurrency = await provider.GetRequiredService<IBaseCurrency>().OfCurrentUserAsync(cancellationToken);
         var categories = await db.Set<Category>().AsNoTracking().ToListAsync(cancellationToken);
 
-        var year = new SampleYear(today, baseCurrency, now, categories);
         var rates = provider.GetRequiredService<IExchangeRateRepository>();
-        await rates.StoreMissingAsync(year.ExchangeRates, cancellationToken);
-        var toBaseCurrency = await rates.ListApplyingAsync(year.OtherCurrency, baseCurrency, year.From, today, cancellationToken);
+        await rates.StoreMissingAsync(SampleYear.MadeUpExchangeRates(today), cancellationToken);
+        var toBaseCurrency = await rates.ListApplyingAsync(
+            SampleYear.OtherCurrencyThan(baseCurrency), baseCurrency, SampleYear.FirstDayUpTo(today), today, cancellationToken);
+        var year = new SampleYear(today, baseCurrency, now, categories, toBaseCurrency);
         db.AddRange(year.Institutions);
         db.AddRange(year.Accounts);
         db.AddRange(year.Budgets);
@@ -67,7 +69,7 @@ public static class SampleDataSeeder
         db.ChangeTracker.Clear();
 
         var recorded = 0;
-        foreach (var batch in year.Transactions(options.Transactions, toBaseCurrency).Chunk(BatchSize))
+        foreach (var batch in year.Transactions(options.Transactions).Chunk(BatchSize))
         {
             db.AddRange(batch);
             await db.SaveChangesAsync(cancellationToken);
