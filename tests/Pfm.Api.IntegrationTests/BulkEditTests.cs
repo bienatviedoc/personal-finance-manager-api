@@ -236,8 +236,11 @@ public class BulkEditTests(PfmApi api)
         Assert.Equal("500.00", await BalanceAsync(browser, savings));
     }
 
-    [Fact]
-    public async Task A_delete_by_filter_that_leaves_out_one_leg_of_a_reconciled_transfer_is_refused_on_the_selected_leg_as_reconciled()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_delete_by_filter_that_leaves_out_one_leg_of_a_reconciled_transfer_is_refused_on_the_selected_leg_as_reconciled(
+        bool selectedLegReconciled)
     {
         var (browser, _) = await api.SignedInAsync();
         var everyday = await AddAccountAsync(browser, "Everyday");
@@ -245,7 +248,14 @@ public class BulkEditTests(PfmApi api)
         await TransferAsync(browser, everyday, savings, "500", November2);
         var legLeftOut = (await ListAsync(browser, "?type=transferIn")).Single().Id;
         var legSelected = (await ListAsync(browser, "?type=transferOut")).Single().Id;
-        await ReconcileAsync(browser, savings, "500", legLeftOut);
+        if (selectedLegReconciled)
+        {
+            await ReconcileAsync(browser, everyday, "-500", legSelected);
+        }
+        else
+        {
+            await ReconcileAsync(browser, savings, "500", legLeftOut);
+        }
 
         var response = await browser.PostAsync(Bulk, new { action = "delete", filter = new { }, exceptTransactionIds = new[] { legLeftOut } });
 

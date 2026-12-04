@@ -309,6 +309,7 @@ public class TransactionListTests(PfmApi api)
         // the rows listed: the split is listed at 150 and adds only its 100 in Groceries.
         Assert.Equal(["150.00"], inGroceries.Items.Select(transaction => transaction.Amount));
         Assert.Equal(new SpentBody("VND", "100.00", 0), inGroceries.Total.Spent);
+        Assert.Equal(new TotalBody(1, [new CurrencyTotalBody("VND", "0.00", "100.00", "-100.00")]), inGroceries.Total, TotalBody.Comparer);
         Assert.Null((await ListAsync(browser)).Total.Spent);
     }
 
@@ -385,6 +386,7 @@ public class TransactionListTests(PfmApi api)
 
     private sealed record TotalBody(int Count, CurrencyTotalBody[] Currencies, SpentBody? Spent = null)
     {
+        // Compares the count and currencies only; a test that cares about Spent asserts it on its own.
         public static readonly IEqualityComparer<TotalBody> Comparer = EqualityComparer<TotalBody>.Create(
             (one, other) => one!.Count == other!.Count && one.Currencies.SequenceEqual(other.Currencies), total => total.Count);
     }
