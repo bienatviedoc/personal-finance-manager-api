@@ -1889,7 +1889,7 @@
         "tags": [
           "Transactions"
         ],
-        "description": "The user's transactions that pass every filter sent, a page at a time, with the total of all that pass, whichever page is asked for. Newest date first and, within a date, last recorded first, unless sort and order say otherwise. A deleted transaction is never listed or counted. The two legs of a transfer are listed like any transaction, each on its own account, with the transferId they share; the total counts them and adds them to neither income nor expenses.",
+        "description": "The user's transactions that pass every filter sent, a page at a time, with the total of all that pass, whichever page is asked for. Newest date first and, within a date, last recorded first, unless sort and order say otherwise. A deleted transaction is never listed or counted. The two legs of a transfer are listed like any transaction, each on its own account, with the transferId they share; the total counts them and adds them to neither income nor expenses. Filtered by a category, the total adds up only the lines in that category and its subcategories, as spent does: a split is listed whole but adds only what it spent there, so the total need not be the sum of the rows listed.",
         "operationId": "ListTransactions",
         "parameters": [
           {
