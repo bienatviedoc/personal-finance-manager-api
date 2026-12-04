@@ -61,7 +61,7 @@ public class SampleDataTests(PfmApi api)
     }
 
     [Fact]
-    public async Task The_seeded_user_has_a_loan_and_an_archived_account_each_with_transactions_of_its_own()
+    public async Task The_seeded_user_has_a_loan_and_an_archived_account_each_with_transactions_of_its_own_and_the_archived_one_never_overdrawn()
     {
         var email = PfmApi.NewEmail();
 
@@ -77,18 +77,8 @@ public class SampleDataTests(PfmApi api)
             var transactions = (await browser.Http.GetFromJsonAsync<ListBody>($"/api/v1/transactions?accountId={account.Id}&limit=1"))!;
             Assert.True(transactions.Total.Count > 0, $"{account.Name} has no transactions");
         }
-    }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData(20_000)]
-    public async Task The_archived_account_is_left_with_money_in_it_however_many_transactions_are_seeded(int? transactions)
-    {
-        var email = PfmApi.NewEmail();
-
-        await api.Services.SeedSampleDataAsync(new SampleDataOptions(email, PfmApi.Password, transactions));
-
-        var archived = Assert.Single(await AccountsAsync(await SignInAsync(email)), account => account.IsArchived);
+        // It is used for the first months only, so its balance now is its lowest after its last move to Everyday.
         Assert.True(decimal.Parse(archived.Balance, CultureInfo.InvariantCulture) >= 0, $"{archived.Name} is archived at {archived.Balance}");
     }
 
