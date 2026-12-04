@@ -363,8 +363,9 @@ one of the merged category's own subcategories is refused as an error on `target
   ones left out, answers 422 (`urn:pfm:problem:bulk-selection-too-large`, with the `max`) so a client can tell the
   user to narrow it. `exceptTransactionIds` is a validation problem of its own when sent without `filter` or with
   more than 1000 ids; an empty list is as good as none. A delete of one leg always deletes the transfer, so a delete
-  that leaves out one leg of a transfer and selects the other is refused on the selected leg (`otherLegLeftOut`);
-  a transfer whose other leg the filter never selects still goes whole. It is one save: when any selected
+  that leaves out one leg of a transfer and selects the other is refused on the selected leg (`otherLegLeftOut`),
+  or as `reconciled` when the transfer is reconciled: each refused transaction gets one reason, and `reconciled`, which
+  no change to the selection can fix, comes before `otherLegLeftOut`; a transfer whose other leg the filter never selects still goes whole. It is one save: when any selected
   transaction cannot take it, the answer is a 409 (`urn:pfm:problem:bulk-action-refused`) listing each one and why (`BulkRefusal`: `notFound`, `transferLeg`, `split`,
   `categoryKind`, `reconciled`, `otherCurrency`, `tooManyTags`, `otherLegLeftOut`), each with the transaction as it is (`transaction`, null when
   not found), so a client can name one it has not loaded, and nothing changes. A category or account that
