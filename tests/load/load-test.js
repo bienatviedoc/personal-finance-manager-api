@@ -25,6 +25,7 @@ const lists = [
   'transactions searched',
   'transactions by amount',
   'accounts',
+  'accounts with archived',
   'institutions',
   'categories',
   'budgets',
@@ -87,6 +88,18 @@ export function setup() {
   if (!food || !groceries) {
     fail('The user has no Food & drink or Groceries category: seed them with Pfm.Api seed.');
   }
+  // Net worth converts the balances not in the base currency, and counts loans and archived accounts: without them
+  // its slower paths would go unmeasured.
+  const profile = read('/me');
+  const accounts = read('/accounts?includeArchived=true&limit=100').items;
+  const missing = [
+    accounts.some((account) => account.currency !== profile.baseCurrency) ? null : 'account in another currency',
+    accounts.some((account) => account.type === 'loan') ? null : 'loan',
+    accounts.some((account) => account.isArchived) ? null : 'archived account',
+  ].filter(Boolean);
+  if (missing.length > 0) {
+    fail(`${email} has no ${missing.join(', no ')}: seed the user again with Pfm.Api seed.`);
+  }
 
   return {
     cookies: http.cookieJar().cookiesForURL(base),
@@ -127,6 +140,7 @@ export default function (data) {
   get('/transactions?q=coffee', 'list', 'transactions searched');
   get('/transactions?sort=amount&order=desc', 'list', 'transactions by amount');
   get('/accounts', 'list', 'accounts');
+  get('/accounts?includeArchived=true', 'list', 'accounts with archived');
   get('/institutions', 'list', 'institutions');
   get('/categories', 'list', 'categories');
   get('/budgets', 'list', 'budgets');

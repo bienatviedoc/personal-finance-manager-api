@@ -39,9 +39,13 @@ dotnet run --project src/Pfm.Api
 
 ### Sample data
 
-`seed` gives a new user a year of sample data, up to today, and exits: two institutions, four accounts (one a
-credit card), the default categories, a budget on the main expense categories in every month, and transactions
-with pay, bills, transfers, splits and refunds among everyday spending (`SampleDataSeeder`). The user signs in as
+`seed` gives a new user a year of sample data, up to today, and exits: two institutions, seven accounts (a credit
+card, a loan paid off every month, one in dollars, or euros for a user whose base currency is the dollar, and an
+old current account used for three months and then archived), the default categories, a budget on the main expense
+categories in every month, and transactions with pay, bills, transfers, splits and refunds among everyday spending
+(`SampleDataSeeder`). The account in the other currency is converted at exchange rates the seed makes up and stores
+for every day of the year that has none, without asking the rate source. Rates are shared by every user and a stored day
+is never fetched again, so the worker will not replace those days with real rates (decision record 0003, amendment). The user signs in as
 `sample@example.com` with the password `sample data password`, their email already confirmed. For a local
 environment only: outside the `Development` environment it refuses and exits with code 2.
 
@@ -98,7 +102,9 @@ docker run --rm --network host -v "$PWD/tests/load:/load:ro" grafana/k6:2.4.0 ru
 
 It reads `PFM_URL` (`http://localhost:8080`), `PFM_EMAIL` and `PFM_PASSWORD` (the seeded user), `VUS`, the
 users browsing at once with no pause between requests (10), `DURATION` (`2m`), and `MIN_TRANSACTIONS`
-(50000), below which the run refuses to start, as the targets are for a user that size; pass each with `-e`.
+(50000), below which the run refuses to start, as the targets are for a user that size; pass each with `-e`. It
+also refuses a user with no account in another currency, loan or archived account (one seeded before #85): net
+worth's conversion, liabilities and archived accounts would go unmeasured.
 
 Results, 28 November 2026, on a developer laptop (20 cores, WSL 2) shared with other work, PostgreSQL 17 in
 Docker, runs of two minutes on the same seeded user: before and after spent was added up in the database (#70).
@@ -126,6 +132,30 @@ the lines from their category's index alone, which carries each line's amount an
 66 ms to 54 ms, but with ten users the list's 95th percentile only went from 266 ms to 261 ms on the same afternoon
 (293 ms in the first run above). Most of its time is looking up each of the category's transactions (about 19,000 of
 the 50,000), which an index cannot spare it.
+
+Results, 4 December 2026, on the same laptop, two minutes a run: the user seeded before and after the seed added an
+account in dollars, a loan and an archived account (#85), each in a database of its own, against the same API.
+Seeding 50,000 transactions took 24 s both times.
+
+| Request | Before, 1 user | Before, 10 users | After, 1 user | After, 10 users | Target |
+| --- | --- | --- | --- | --- | --- |
+| Transactions, first and next page | 20 ms, 20 ms | 67 ms, 60 ms | 20 ms, 20 ms | 58 ms, 68 ms | 300 ms |
+| Transactions this month, searched, by amount | 12 ms, 37 ms, 40 ms | 17 ms, 95 ms, 96 ms | 7 ms, 39 ms, 40 ms | 18 ms, 93 ms, 93 ms | 300 ms |
+| Transactions in a category | 111 ms | 281 ms | 109 ms | 292 ms | 300 ms |
+| Accounts, with archived ones | 19 ms | 46 ms | 19 ms, 20 ms | 46 ms, 50 ms | 300 ms |
+| Institutions, categories, recurring rules | 4 ms or less | 7 ms or less | 4 ms or less | 7 ms or less | 300 ms |
+| Budgets (a month) | 14 ms | 36 ms | 13 ms | 35 ms | 300 ms |
+| Spending by category, this month | 10 ms | 30 ms | 11 ms | 31 ms | 1 s |
+| Spending by category, this year, in a category, 12 months compared | 110 ms, 105 ms, 111 ms | 307 ms, 326 ms, 336 ms | 113 ms, 124 ms, 126 ms | 294 ms, 310 ms, 312 ms | 1 s |
+| Spending transactions of a category | 94 ms | 253 ms | 97 ms | 246 ms | 1 s |
+| Trend of a category compared, of a payee | 93 ms, 32 ms | 260 ms, 123 ms | 95 ms, 30 ms | 250 ms, 116 ms | 1 s |
+| Income vs expenses, this year, last 12 months compared | 170 ms, 178 ms | 505 ms, 535 ms | 163 ms, 177 ms | 494 ms, 525 ms | 1 s |
+| Net worth, last 12 months | 24 ms | 104 ms | 38 ms | 140 ms | 1 s |
+| Budget vs actual, this month, this year | 13 ms, 110 ms | 76 ms, 334 ms | 13 ms, 116 ms | 66 ms, 338 ms | 1 s |
+
+Every request meets its target. Net worth now converts the balances in dollars at each month end and counts a loan
+and an archived account, which takes it from 104 ms to 140 ms with ten users, far under its second; the rest is
+within a run's noise. The transactions of a category are still the closest to their target.
 
 ## Layout
 
@@ -289,11 +319,11 @@ one of the merged category's own subcategories is refused as an error on `target
   exception to the type giving the sign (rule 2): it raises the account's balance, and it lowers spent in its
   category instead of counting as income. Only an expense can be one; income sent with the flag is refused on
   `isRefund`, by `Transaction` and by a check constraint. An edit can set the flag or take it away.
-- **Spent** (spec section 6) is `Spent.Of` in `Pfm.Domain.Transactions`: a category's expenses in a month minus
-  its refunds, in the base currency, each transaction adding its `SpentAmount`. A split adds each line to its
-  own category (`SpentAmountIn`): the lines share the converted amount as they share the amount, the last
-  taking what rounding leaves. A refund counts in the month of
-  the refund, so spent can go below zero, and nothing clamps it. A deleted transaction and one not converted
+- **Spent** (spec section 6) is a category's expenses in a month minus its refunds, in the base currency. What
+  each transaction adds is `Transaction.SpentAmountIn` in `Pfm.Domain.Transactions`, with the sign
+  `Spent.Signed` gives. A split adds each line to its own category: the lines share the converted amount as they
+  share the amount, the last taking what rounding leaves. A refund counts in the month of the refund, so spent can
+  go below zero, and nothing clamps it. A deleted transaction and one not converted
   are left out. `GET /budgets` answers it (see Budgets below), through `ICategorySpending`.
 - **Spent is added up in the database** (spec sections 8 and 10), by that definition, so lists and reports never read
   a year of transactions to add them up. The view `TransactionLineShares` (`LineShare`) gives each line its share of

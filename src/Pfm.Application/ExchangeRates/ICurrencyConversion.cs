@@ -1,4 +1,5 @@
 using Pfm.Domain;
+using Pfm.Domain.ExchangeRates;
 
 namespace Pfm.Application.ExchangeRates;
 
@@ -81,7 +82,7 @@ public sealed class CurrencyConversion(IExchangeRateRepository rates) : ICurrenc
         var applying = await rates.ListApplyingAsync(from, to, amounts.Min(each => each.Date), amounts.Max(each => each.Date), cancellationToken);
         return
         [
-            .. amounts.Select(each => applying.LastOrDefault(rate => rate.Date <= each.Date) is { } rate
+            .. amounts.Select(each => ExchangeRate.OnOrBefore(applying, each.Date) is { } rate
                 ? new Conversion(rate.Convert(each.Amount), rate.Rate, rate.Date)
                 : Conversion.NotConverted),
         ];

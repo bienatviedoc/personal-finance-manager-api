@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pfm.Application.Abstractions;
 using Pfm.Application.Contracts.Identity;
 using Pfm.Application.Contracts.Transactions;
+using Pfm.Application.ExchangeRates;
 using Pfm.Application.Identity;
 using Pfm.Domain;
 using Pfm.Domain.Accounts;
@@ -14,19 +15,25 @@ namespace Pfm.Infrastructure.SampleData;
 
 /// <summary>
 /// Fills a local environment with a year of sample data for one new user (spec section 13): institutions,
-/// accounts, the default categories, a budget on the main expense categories in every month, and a year of
-/// transactions up to today, with income, bills, transfers, splits and refunds among everyday spending. The data
-/// is made from a fixed seed, so two runs on the same day make the same year.
+/// accounts (one in another currency, a loan and an archived one among them), the default categories, a budget
+/// on the main expense categories in every month, and a year of transactions up to today, with income, bills,
+/// transfers, splits and refunds among everyday spending. The data is made from a fixed seed, so two runs on the
+/// same day make the same year.
 /// <para>
 /// It is for development and load tests, not for users: it registers the user with their email already
 /// confirmed and writes the rest straight through the model, as the user, in large batches. Every entity is
 /// still built by its domain type, so nothing breaks a rule the app keeps.
 /// </para>
+/// <para>
+/// It stores made-up exchange rates for every day of the year that has none, and never asks the rate source:
+/// rates are shared by every user, so the worker does not fetch those days again, and a day already stored keeps
+/// its rate (decision record 0003, amendment).
+/// </para>
 /// </summary>
 public static class SampleDataSeeder
 {
     /// <summary>The fewest transactions a seeded year holds: its monthly income, bills and transfers.</summary>
-    public const int FewestTransactions = 160;
+    public const int FewestTransactions = 240;
 
     private const int BatchSize = 2_000;
 
@@ -50,7 +57,11 @@ public static class SampleDataSeeder
         var baseCurrency = await provider.GetRequiredService<IBaseCurrency>().OfCurrentUserAsync(cancellationToken);
         var categories = await db.Set<Category>().AsNoTracking().ToListAsync(cancellationToken);
 
-        var year = new SampleYear(today, baseCurrency, now, categories);
+        var rates = provider.GetRequiredService<IExchangeRateRepository>();
+        await rates.StoreMissingAsync(SampleYear.MadeUpExchangeRates(today), cancellationToken);
+        var toBaseCurrency = await rates.ListApplyingAsync(
+            SampleYear.OtherCurrencyThan(baseCurrency), baseCurrency, SampleYear.FirstDayUpTo(today), today, cancellationToken);
+        var year = new SampleYear(today, baseCurrency, now, categories, toBaseCurrency);
         db.AddRange(year.Institutions);
         db.AddRange(year.Accounts);
         db.AddRange(year.Budgets);

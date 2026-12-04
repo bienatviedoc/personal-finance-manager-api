@@ -1,30 +1,13 @@
 namespace Pfm.Domain.Transactions;
 
 /// <summary>
-/// Spent: the total of a category's expenses in a budget month, minus its refunds, in the base currency
-/// (spec section 6, Calculation). It is always derived from transactions, never stored, and can be negative:
-/// a refund that lands in a month with less spending in its category takes it below zero, and it is shown as
-/// it is, never clamped to zero.
+/// How one amount counts towards spent (<see cref="Signed"/>), the total of a category's expenses in a budget
+/// month minus its refunds, in the base currency (spec section 6, Calculation). The total itself is summed
+/// from transactions where they are stored, never kept, and can be negative: a refund that lands in a month
+/// with less spending in its category takes it below zero, and it is shown as it is, never clamped to zero.
 /// </summary>
 public static class Spent
 {
-    /// <summary>
-    /// Spent in the calendar month, adding up what the transactions dated in it spent in these categories
-    /// (<see cref="Transaction.SpentAmountIn"/>): a split transaction adds each line to its own category. A
-    /// refund counts in the month of the refund, whenever the purchase was.
-    /// </summary>
-    /// <param name="categoryIds">The category and its subcategories.</param>
-    /// <param name="year">The year of the budget month.</param>
-    /// <param name="month">The month, 1 to 12.</param>
-    public static decimal Of(IEnumerable<Transaction> transactions, IReadOnlyCollection<Guid> categoryIds, int year, int month)
-    {
-        ArgumentNullException.ThrowIfNull(transactions);
-        ArgumentNullException.ThrowIfNull(categoryIds);
-        return transactions
-            .Where(transaction => transaction.Date.Year == year && transaction.Date.Month == month)
-            .Sum(transaction => transaction.SpentAmountIn(categoryIds));
-    }
-
     /// <summary>
     /// An amount as it moves spent, or any total of expenses: an expense adds it and a refund takes it away.
     /// Income does not move it, and neither does a leg of a transfer, which is not spending (spec section 3,

@@ -21,8 +21,12 @@ public class SampleDataTests(PfmApi api)
         await api.Services.SeedSampleDataAsync(new SampleDataOptions(email, PfmApi.Password));
 
         var browser = await SignInAsync(email);
-        var accounts = (await browser.Http.GetFromJsonAsync<ItemsBody<NamedBody>>("/api/v1/accounts"))!;
-        Assert.Equal(["Cash", "Credit card", "Everyday", "Savings"], accounts.Items.Select(account => account.Name).Order());
+        var baseCurrency = await BaseCurrencyAsync(browser);
+        var accounts = await AccountsAsync(browser, includeArchived: false);
+        var inAnotherCurrency = Assert.Single(accounts, account => account.Currency != baseCurrency);
+        Assert.Equal(
+            new[] { "Cash", "Credit card", "Everyday", "Home loan", "Savings", $"{inAnotherCurrency.Currency} account" }.Order(),
+            accounts.Select(account => account.Name).Order());
         Assert.NotEmpty((await browser.Http.GetFromJsonAsync<ItemsBody<NamedBody>>("/api/v1/categories"))!.Items);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         foreach (var monthsAgo in Enumerable.Range(0, 12))
@@ -33,6 +37,51 @@ public class SampleDataTests(PfmApi api)
 
         var oldest = await OldestDateAsync(browser);
         Assert.InRange(oldest, today.AddYears(-1), today.AddYears(-1).AddDays(14));
+    }
+
+    [Fact]
+    public async Task The_seeded_user_has_an_account_in_another_currency_whose_year_converts_at_rates_the_seed_stores_without_asking_the_rates_source()
+    {
+        await api.ForgetExchangeRatesAsync();
+        var email = PfmApi.NewEmail();
+
+        var seeded = await api.Services.SeedSampleDataAsync(new SampleDataOptions(email, PfmApi.Password));
+
+        Assert.Empty(api.ExchangeRateSource.Asked);
+        var browser = await SignInAsync(email);
+        var baseCurrency = await BaseCurrencyAsync(browser);
+        var inAnotherCurrency = Assert.Single(await AccountsAsync(browser), account => account.Currency != baseCurrency);
+        var oldest = (await browser.Http.GetFromJsonAsync<ItemsBody<DatedBody>>($"/api/v1/transactions?accountId={inAnotherCurrency.Id}&sort=date&order=asc&limit=1"))!.Items.Single().Date;
+        var newest = (await browser.Http.GetFromJsonAsync<ItemsBody<DatedBody>>($"/api/v1/transactions?accountId={inAnotherCurrency.Id}&sort=date&order=desc&limit=1"))!.Items.Single().Date;
+        Assert.InRange(oldest, seeded.From, seeded.From.AddDays(31));
+        Assert.InRange(newest, seeded.To.AddDays(-31), seeded.To);
+        var year = $"from={seeded.From:yyyy-MM-dd}&to={seeded.To:yyyy-MM-dd}";
+        var flow = (await browser.Http.GetFromJsonAsync<IncomeVsExpensesBody>($"/api/v1/reports/income-vs-expenses?{year}"))!.Total;
+        Assert.Equal(0, flow.NotConverted);
+        var netWorth = (await browser.Http.GetFromJsonAsync<NetWorthBody>($"/api/v1/reports/net-worth?{year}"))!;
+        Assert.All(netWorth.Items, point => Assert.Equal(0, point.NotConverted));
+    }
+
+    [Fact]
+    public async Task The_seeded_user_has_a_loan_and_an_archived_account_each_with_transactions_of_its_own_and_the_archived_one_never_overdrawn()
+    {
+        var email = PfmApi.NewEmail();
+
+        await api.Services.SeedSampleDataAsync(new SampleDataOptions(email, PfmApi.Password, Transactions: 2_000));
+
+        var browser = await SignInAsync(email);
+        var accounts = await AccountsAsync(browser);
+        var loan = Assert.Single(accounts, account => account.Type == "loan");
+        var archived = Assert.Single(accounts, account => account.IsArchived);
+        Assert.DoesNotContain(await AccountsAsync(browser, includeArchived: false), account => account.Id == archived.Id);
+        foreach (var account in new[] { loan, archived })
+        {
+            var transactions = (await browser.Http.GetFromJsonAsync<ListBody>($"/api/v1/transactions?accountId={account.Id}&limit=1"))!;
+            Assert.True(transactions.Total.Count > 0, $"{account.Name} has no transactions");
+        }
+
+        // It is used for the first months only, so its balance now is its lowest after its last move to Everyday.
+        Assert.True(decimal.Parse(archived.Balance, CultureInfo.InvariantCulture) >= 0, $"{archived.Name} is archived at {archived.Balance}");
     }
 
     [Fact]
@@ -106,12 +155,30 @@ public class SampleDataTests(PfmApi api)
         return browser;
     }
 
+    private static async Task<IReadOnlyList<AccountBody>> AccountsAsync(Browser browser, bool includeArchived = true) =>
+        (await browser.Http.GetFromJsonAsync<ItemsBody<AccountBody>>($"/api/v1/accounts?includeArchived={(includeArchived ? "true" : "false")}&limit=100"))!.Items;
+
+    private static async Task<string> BaseCurrencyAsync(Browser browser) =>
+        (await browser.Http.GetFromJsonAsync<ProfileBody>("/api/v1/me"))!.BaseCurrency;
+
     private static async Task<DateOnly> OldestDateAsync(Browser browser) =>
         (await browser.Http.GetFromJsonAsync<ItemsBody<DatedBody>>("/api/v1/transactions?sort=date&order=asc&limit=1"))!.Items.Single().Date;
 
     private sealed record ItemsBody<T>(IReadOnlyList<T> Items);
 
     private sealed record NamedBody(string Name);
+
+    private sealed record ProfileBody(string BaseCurrency);
+
+    private sealed record AccountBody(Guid Id, string Name, string Type, string Currency, string Balance, bool IsArchived);
+
+    private sealed record IncomeVsExpensesBody(FlowBody Total);
+
+    private sealed record FlowBody(int NotConverted);
+
+    private sealed record NetWorthBody(IReadOnlyList<NetWorthPointBody> Items);
+
+    private sealed record NetWorthPointBody(DateOnly Date, int NotConverted);
 
     private sealed record DatedBody(DateOnly Date);
 
