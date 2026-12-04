@@ -43,11 +43,11 @@ public class MarkAsTransferTests
         var expense = Expense(Everyday, 1_500_000m);
         expense.ConvertInto(Currency.VND, 1_500_000m, 1m, Today);
         var income = Income(Visa, 1_500_000m);
-        Assert.Equal(1_500_000m, Spent.Of([expense], [Fees.Id], Today.Year, Today.Month));
+        Assert.Equal(1_500_000m, expense.SpentAmountIn([Fees.Id]));
 
         var transfer = Transfer.Mark(expense, income, Tuesday);
 
-        Assert.Equal(0m, Spent.Of([transfer.OutLeg, transfer.InLeg], [Fees.Id], Today.Year, Today.Month));
+        Assert.Equal((0m, 0m), (transfer.OutLeg.SpentAmountIn([Fees.Id]), transfer.InLeg.SpentAmountIn([Fees.Id])));
         Assert.Equal((-1_500_000m, 1_500_000m), (transfer.OutLeg.SignedAmount, transfer.InLeg.SignedAmount));
         Assert.Empty(TransactionIntegrity.Check([transfer.OutLeg, transfer.InLeg], new Dictionary<Guid, decimal> { [Everyday] = -1_500_000m, [Visa] = 1_500_000m }));
     }

@@ -319,11 +319,11 @@ one of the merged category's own subcategories is refused as an error on `target
   exception to the type giving the sign (rule 2): it raises the account's balance, and it lowers spent in its
   category instead of counting as income. Only an expense can be one; income sent with the flag is refused on
   `isRefund`, by `Transaction` and by a check constraint. An edit can set the flag or take it away.
-- **Spent** (spec section 6) is `Spent.Of` in `Pfm.Domain.Transactions`: a category's expenses in a month minus
-  its refunds, in the base currency, each transaction adding its `SpentAmount`. A split adds each line to its
-  own category (`SpentAmountIn`): the lines share the converted amount as they share the amount, the last
-  taking what rounding leaves. A refund counts in the month of
-  the refund, so spent can go below zero, and nothing clamps it. A deleted transaction and one not converted
+- **Spent** (spec section 6) is a category's expenses in a month minus its refunds, in the base currency. What
+  each transaction adds is `Transaction.SpentAmountIn` in `Pfm.Domain.Transactions`, with the sign
+  `Spent.Signed` gives. A split adds each line to its own category: the lines share the converted amount as they
+  share the amount, the last taking what rounding leaves. A refund counts in the month of the refund, so spent can
+  go below zero, and nothing clamps it. A deleted transaction and one not converted
   are left out. `GET /budgets` answers it (see Budgets below), through `ICategorySpending`.
 - **Spent is added up in the database** (spec sections 8 and 10), by that definition, so lists and reports never read
   a year of transactions to add them up. The view `TransactionLineShares` (`LineShare`) gives each line its share of
