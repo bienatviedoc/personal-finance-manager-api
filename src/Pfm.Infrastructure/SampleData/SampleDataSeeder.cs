@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Pfm.Application.Abstractions;
 using Pfm.Application.Contracts.Identity;
 using Pfm.Application.Contracts.Transactions;
+using Pfm.Application.ExchangeRates;
 using Pfm.Application.Identity;
 using Pfm.Domain;
 using Pfm.Domain.Accounts;
@@ -14,7 +15,7 @@ namespace Pfm.Infrastructure.SampleData;
 
 /// <summary>
 /// Fills a local environment with a year of sample data for one new user (spec section 13): institutions,
-/// accounts, the default categories, a budget on the main expense categories in every month, and a year of
+/// accounts (one in another currency, a loan and an archived one among them), the default categories, a budget on the main expense categories in every month, and a year of
 /// transactions up to today, with income, bills, transfers, splits and refunds among everyday spending. The data
 /// is made from a fixed seed, so two runs on the same day make the same year.
 /// <para>
@@ -22,11 +23,16 @@ namespace Pfm.Infrastructure.SampleData;
 /// confirmed and writes the rest straight through the model, as the user, in large batches. Every entity is
 /// still built by its domain type, so nothing breaks a rule the app keeps.
 /// </para>
+/// <para>
+/// It stores made-up exchange rates for every day of the year that has none, and never asks the rates provider:
+/// rates are shared by every user, so the worker does not fetch those days again, and a day already stored keeps
+/// its rate.
+/// </para>
 /// </summary>
 public static class SampleDataSeeder
 {
     /// <summary>The fewest transactions a seeded year holds: its monthly income, bills and transfers.</summary>
-    public const int FewestTransactions = 160;
+    public const int FewestTransactions = 240;
 
     private const int BatchSize = 2_000;
 
@@ -51,6 +57,9 @@ public static class SampleDataSeeder
         var categories = await db.Set<Category>().AsNoTracking().ToListAsync(cancellationToken);
 
         var year = new SampleYear(today, baseCurrency, now, categories);
+        var rates = provider.GetRequiredService<IExchangeRateRepository>();
+        await rates.StoreMissingAsync(year.ExchangeRates, cancellationToken);
+        var toBaseCurrency = await rates.ListApplyingAsync(year.OtherCurrency, baseCurrency, year.From, today, cancellationToken);
         db.AddRange(year.Institutions);
         db.AddRange(year.Accounts);
         db.AddRange(year.Budgets);
@@ -58,7 +67,7 @@ public static class SampleDataSeeder
         db.ChangeTracker.Clear();
 
         var recorded = 0;
-        foreach (var batch in year.Transactions(options.Transactions).Chunk(BatchSize))
+        foreach (var batch in year.Transactions(options.Transactions, toBaseCurrency).Chunk(BatchSize))
         {
             db.AddRange(batch);
             await db.SaveChangesAsync(cancellationToken);
