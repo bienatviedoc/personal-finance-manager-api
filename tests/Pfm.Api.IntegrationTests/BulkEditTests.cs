@@ -237,6 +237,25 @@ public class BulkEditTests(PfmApi api)
     }
 
     [Fact]
+    public async Task A_delete_by_filter_that_leaves_out_one_leg_of_a_reconciled_transfer_is_refused_on_the_selected_leg_as_reconciled()
+    {
+        var (browser, _) = await api.SignedInAsync();
+        var everyday = await AddAccountAsync(browser, "Everyday");
+        var savings = await AddAccountAsync(browser, "Savings");
+        await TransferAsync(browser, everyday, savings, "500", November2);
+        var legLeftOut = (await ListAsync(browser, "?type=transferIn")).Single().Id;
+        var legSelected = (await ListAsync(browser, "?type=transferOut")).Single().Id;
+        await ReconcileAsync(browser, savings, "500", legLeftOut);
+
+        var response = await browser.PostAsync(Bulk, new { action = "delete", filter = new { }, exceptTransactionIds = new[] { legLeftOut } });
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var refused = Assert.Single((await response.Content.ReadFromJsonAsync<RefusedBody>())!.Refused);
+        Assert.Equal((legSelected, "reconciled"), (refused.TransactionId, refused.Reason));
+        Assert.Equal(2, (await ListAsync(browser)).Length);
+    }
+
+    [Fact]
     public async Task A_delete_by_filter_that_selects_both_legs_of_a_transfer_deletes_the_whole_transfer_and_keeps_the_ones_left_out()
     {
         var (browser, _) = await api.SignedInAsync();

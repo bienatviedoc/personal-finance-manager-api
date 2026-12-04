@@ -33,7 +33,8 @@ public enum BulkAction
 /// One action on many of the user's transactions, which all take it or none does (spec TXN-7, section 11): the
 /// ones named by <paramref name="TransactionIds"/>, or every one that passes <paramref name="Filter"/> but those in
 /// <paramref name="ExceptTransactionIds"/>, never both. A delete that selects one leg of a transfer and leaves out
-/// its other leg is refused on the selected leg, as a delete of one leg always deletes both (ADR 0001).
+/// its other leg is refused on the selected leg, as a delete of one leg always deletes both (ADR 0001); as reconciled
+/// when the transfer is, since no change to the selection would let it go.
 /// </summary>
 /// <param name="Action">A <see cref="BulkAction"/> as it travels: <c>setCategory</c>, <c>addTag</c>, ...</param>
 /// <param name="CategoryId">The category <see cref="BulkAction.SetCategory"/> puts them on.</param>
@@ -215,7 +216,7 @@ public sealed class BulkEditTransactionsHandler(
     /// Makes the action's change to each selected transaction, adding to <paramref name="refused"/> each that refuses
     /// it, and says how many transactions took it (a delete of a leg of a transfer deletes the other leg too) and what
     /// it did, as the audit log says it. A delete refuses the selected legs of each transfer the
-    /// <paramref name="selection"/> left out a leg of.
+    /// <paramref name="selection"/> left out a leg of, as reconciled when the transfer is, and else as left out.
     /// Invalid when what the action names (a category, an account) cannot be used at all.
     /// </summary>
     private async Task<Result<Acted>> ActOnEachAsync(
@@ -279,14 +280,17 @@ public sealed class BulkEditTransactionsHandler(
                 var transfersDeleted = 0;
                 foreach (var legs in selected.Where(transaction => transaction.IsTransferLeg).GroupBy(transaction => transaction.TransferId!.Value))
                 {
-                    if (selection.TransfersWithALegLeftOut.Contains(legs.Key))
+                    // The other leg deleted by another request in between fails the save, and the action is made again.
+                    var transfer = (await transactions.FindTransferAsync(legs.Key, deletedToo: true, cancellationToken))!;
+
+                    // A reconciled transfer is refused as reconciled even with a leg left out: changing the selection
+                    // cannot make it go, so that is the reason the user hears.
+                    if (!transfer.IsReconciled && selection.TransfersWithALegLeftOut.Contains(legs.Key))
                     {
                         refused.AddRange(legs.Select(RefusedTransaction.OtherLegLeftOut));
                         continue;
                     }
 
-                    // The other leg deleted by another request in between fails the save, and the action is made again.
-                    var transfer = (await transactions.FindTransferAsync(legs.Key, deletedToo: true, cancellationToken))!;
                     Change(legs, _ => transfer.Delete(now));
                     transfersDeleted++;
                 }
